@@ -282,8 +282,8 @@ the overrides themselves arrive with the modules that expose those settings.
 | 10 | Stocktake surplus | Inventory | Pending property gain/loss | Surplus value |
 | 10b | Surplus approved | Pending property gain/loss | Non-operating income | Same |
 | 11 | Transfer | — | — | No journal entry |
-| 12 | Period-end P&L close | Current-year profit | Revenue accounts | Closing balance |
-| 12b | | Cost and expense accounts | Current-year profit | Closing balance |
+| 12 | Period-end P&L close | Revenue accounts (closing balance) + Current-year profit when the period lost money | Current-year profit + Cost and expense accounts | Closing balance |
+| 12b | | Current-year profit | Retained earnings | Year end only: whatever 3103 holds after rule 12 |
 | 13 | Opening balances | Asset and liability accounts | Opening balance offset | One-time |
 
 **How reversal works**: it does not "flip the sign of the original". It creates a **new journal entry** with
@@ -338,11 +338,43 @@ status: open | closed | locked
 - **Reopen**: not offered in the MVP. Use an adjustment period (`adjustment` flag) with separate authorization.
 - **Year end**: current-year profit → retained earnings, generating the annual closing entry.
 
+**What a close writes.** One operation produces up to two entries, both dated the period's last day:
+
+```
+① P&L roll-over                        Dr/Cr basis: the period's own movement
+   Dr  every revenue account            its credit balance
+   Cr  every expense account            its debit balance
+   Cr  Current-year profit (3103)       the difference; a Dr when the period lost money
+
+② Year end        only when this is the last period of the fiscal year
+   Dr  Current-year profit (3103)       whatever ① left in it
+   Cr  Retained earnings (3104)         the same amount; reversed for an accumulated loss
+```
+
+They are two entries rather than one because ① genuinely posts to 3103 and ② then moves 3103's whole balance;
+merging them would put a large debit and a large credit on the same account in a single voucher and make it
+unreadable. Each carries its own document number and its own audit row.
+
+The two equity accounts are configured through `account_mappings` (`equity.currentProfit`, `equity.retained`),
+not hard-coded, for the same reason every other posting account is. A missing mapping fails the close loudly.
+
+**Orders and state.** A period may only be closed when every earlier period is already closed; the guard
+returns `ORG.PERIOD_OUT_OF_ORDER` naming the one in the way. `closed` is terminal — there is no reopen — so a
+correction after the close is a reversing entry dated into the currently open period. A close is idempotent by
+construction: each of the two entries carries `source_type='period_close'` with the period as its source, and
+`UNIQUE(source_type, source_id, source_event)` admits exactly one of each. A period with no P&L movement
+writes no ①, and an empty profit account writes no ②.
+
 Close is a **long-running operation** and must be structured as:
 
 1. Compute closing amounts outside the transaction.
 2. Write the closing entry and update the period state in a short transaction.
 3. After the period is closed, any posting attempt into it must fail.
+
+In code this is two halves: the amounts are read with no lock, then a short transaction takes
+`SELECT ... FOR UPDATE` on the `fiscal_periods` row, **re-reads the amounts under that lock**, writes the
+entries and their ledger rows, flips the status and records the audit. The re-read is deliberate — the figures
+that land in the entry must be the ones the lock protects, not a preview from a moment earlier.
 
 ### 5.6 Dimensions
 

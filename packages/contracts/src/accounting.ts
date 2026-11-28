@@ -78,6 +78,8 @@ export const ACCOUNT_MAPPING_KEY_VALUES = [
   'income.stocktake.surplus',
   'pending.property',
   'equity.opening',
+  'equity.currentProfit',
+  'equity.retained',
 ] as const;
 
 export const accountMappingKeySchema = z.enum(ACCOUNT_MAPPING_KEY_VALUES);

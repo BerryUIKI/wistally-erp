@@ -169,7 +169,7 @@ describeIfDatabase('posting engine and account mappings', () => {
   it('lists a fully mapped seeded chart', async () => {
     if (!companyId) return;
     const rows = await listMappings.execute(companyId);
-    expect(rows).toHaveLength(15);
+    expect(rows).toHaveLength(17);
     expect(rows.every((row) => row.accountId !== null)).toBe(true);
     const inventory = rows.find((row) => row.key === 'inventory.default');
     expect(inventory).toMatchObject({ accountCode: '1405', accountName: 'Inventory' });

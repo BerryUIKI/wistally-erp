@@ -4,12 +4,14 @@ import { useAuth } from '../../lib/auth';
 import { ChartOfAccountsTab } from './ChartOfAccountsTab';
 import { JournalEntriesTab } from './JournalEntriesTab';
 import { MappingsTab } from './MappingsTab';
+import { PeriodsTab } from './periods/PeriodsTab';
 import { ReportsTab } from './reports/ReportsTab';
 
 const TABS = [
   { id: 'chart', label: 'Chart of accounts', permission: 'accounting.account.view' },
   { id: 'journals', label: 'Journal entries', permission: 'accounting.journal.view' },
   { id: 'reports', label: 'Reports', permission: 'accounting.journal.view' },
+  { id: 'periods', label: 'Periods', permission: 'org.period.view' },
   { id: 'mappings', label: 'Mappings', permission: 'accounting.account.view' },
 ] as const;
 
@@ -52,6 +54,7 @@ export function AccountingPage() {
       {current === 'chart' ? <ChartOfAccountsTab /> : null}
       {current === 'journals' ? <JournalEntriesTab /> : null}
       {current === 'reports' ? <ReportsTab /> : null}
+      {current === 'periods' ? <PeriodsTab /> : null}
       {current === 'mappings' ? <MappingsTab /> : null}
     </div>
   );

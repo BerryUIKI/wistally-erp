@@ -14,5 +14,6 @@ export * from './inventory/posting.js';
 export * from './inventory/queries.js';
 export * from './inventory/stock-transfers.js';
 export * from './inventory/stocktakes.js';
+export * from './org/periods.js';
 export * from './org/warehouses.js';
 export * from './party/parties.js';

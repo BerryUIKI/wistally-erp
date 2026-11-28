@@ -25,12 +25,14 @@ Monorepo · trunk-based development · TypeScript end to end.
   mappings, with the debit/credit structure held in code
 - a trial balance, general ledger detail, balance sheet and income statement read straight from the
   ledger, with the balance sheet carrying unclosed profit so it balances before any period close
+- period close that rolls revenue and expenses into current-year profit, with a year-end close
+  moving it to retained earnings; a closed period takes no further postings
 - append-only audit log written inside the same transaction as the change
 - gapless document numbering service
 - in-database job queue with a scheduled maintenance job
 
-Business modules (purchasing, sales, accounting) are M2–M5; M1 (master data and inventory) is
-complete and M2 (accounting core) is in progress. See [docs/08-roadmap.md](docs/08-roadmap.md).
+Business modules (purchasing, sales) are M3–M4; M1 (master data and inventory) and M2 (accounting
+core) are complete. See [docs/08-roadmap.md](docs/08-roadmap.md).
 
 ## Prerequisites
 
