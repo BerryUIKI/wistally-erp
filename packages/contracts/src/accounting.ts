@@ -200,3 +200,148 @@ export const journalActionRequestSchema = z.object({
 });
 
 export type JournalActionRequest = z.infer<typeof journalActionRequestSchema>;
+
+// —— Reports ————————————————————————————————————————————————————
+
+/**
+ * Every report reads the ledger over a date range. Amounts are six-decimal
+ * strings, exactly as they are stored: a reversing entry carries negative
+ * amounts on the same side as the line it reverses, so a report must never
+ * assume a movement is positive.
+ */
+export const reportRangeQuerySchema = z
+  .object({
+    from: entryDate,
+    to: entryDate,
+  })
+  .refine((value) => value.from <= value.to, {
+    message: 'The start date must not be after the end date',
+    path: ['to'],
+  });
+
+export type ReportRangeQuery = z.infer<typeof reportRangeQuerySchema>;
+
+export const trialBalanceQuerySchema = reportRangeQuerySchema;
+
+export type TrialBalanceQuery = z.infer<typeof trialBalanceQuerySchema>;
+
+export const generalLedgerQuerySchema = z
+  .object({
+    from: entryDate,
+    to: entryDate,
+    accountId: z.string().uuid('Choose an account'),
+    limit: z.coerce.number().int().min(1).max(2000).default(500),
+  })
+  .refine((value) => value.from <= value.to, {
+    message: 'The start date must not be after the end date',
+    path: ['to'],
+  });
+
+export type GeneralLedgerQuery = z.infer<typeof generalLedgerQuerySchema>;
+
+export const balanceSheetQuerySchema = z.object({ asOf: entryDate });
+
+export type BalanceSheetQuery = z.infer<typeof balanceSheetQuerySchema>;
+
+export const trialBalanceRowViewSchema = z.object({
+  accountId: z.string().uuid(),
+  accountCode: z.string(),
+  accountName: z.string(),
+  accountType: accountTypeSchema,
+  debitTotal: z.string(),
+  creditTotal: z.string(),
+  /** debit − credit, signed: an asset is positive, a liability negative. */
+  balance: z.string(),
+});
+
+export type TrialBalanceRowView = z.infer<typeof trialBalanceRowViewSchema>;
+
+export const trialBalanceViewSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  currency: z.string(),
+  rows: z.array(trialBalanceRowViewSchema),
+  totalDebit: z.string(),
+  totalCredit: z.string(),
+  /** totalDebit − totalCredit. Zero means the books balance. */
+  difference: z.string(),
+});
+
+export type TrialBalanceView = z.infer<typeof trialBalanceViewSchema>;
+
+export const generalLedgerLineViewSchema = z.object({
+  journalEntryId: z.string().uuid(),
+  docNo: z.string().nullable(),
+  entryDate: z.string(),
+  memo: z.string(),
+  lineNo: z.number(),
+  /** Signed on a reversing entry. */
+  debit: z.string(),
+  credit: z.string(),
+  /** Cumulative debit − credit up to and including this line. */
+  runningBalance: z.string(),
+});
+
+export type GeneralLedgerLineView = z.infer<typeof generalLedgerLineViewSchema>;
+
+export const generalLedgerViewSchema = z.object({
+  accountId: z.string().uuid(),
+  accountCode: z.string(),
+  accountName: z.string(),
+  accountType: accountTypeSchema,
+  from: z.string(),
+  to: z.string(),
+  currency: z.string(),
+  /** debit − credit for everything before `from`. */
+  openingBalance: z.string(),
+  rows: z.array(generalLedgerLineViewSchema),
+  closingBalance: z.string(),
+});
+
+export type GeneralLedgerView = z.infer<typeof generalLedgerViewSchema>;
+
+export const balanceSheetLineViewSchema = z.object({
+  /** Null on the derived unclosed-profit line, which is not an account. */
+  accountId: z.string().uuid().nullable(),
+  code: z.string(),
+  name: z.string(),
+  /** In the section's natural direction, so every figure is normally positive. */
+  amount: z.string(),
+});
+
+export type BalanceSheetLineView = z.infer<typeof balanceSheetLineViewSchema>;
+
+export const reportSectionViewSchema = z.object({
+  rows: z.array(balanceSheetLineViewSchema),
+  total: z.string(),
+});
+
+export type ReportSectionView = z.infer<typeof reportSectionViewSchema>;
+
+export const balanceSheetViewSchema = z.object({
+  asOf: z.string(),
+  currency: z.string(),
+  assets: reportSectionViewSchema,
+  liabilities: reportSectionViewSchema,
+  /** Includes the unclosed profit line, so the sheet balances before any close. */
+  equity: reportSectionViewSchema,
+  /** Profit and loss not yet rolled into `Current year profit`. */
+  unclosedProfit: z.string(),
+  totalLiabilitiesAndEquity: z.string(),
+  /** Assets − (liabilities + equity). Zero means the sheet balances. */
+  difference: z.string(),
+});
+
+export type BalanceSheetView = z.infer<typeof balanceSheetViewSchema>;
+
+export const incomeStatementViewSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  currency: z.string(),
+  revenue: reportSectionViewSchema,
+  expenses: reportSectionViewSchema,
+  /** revenue.total − expenses.total. */
+  netProfit: z.string(),
+});
+
+export type IncomeStatementView = z.infer<typeof incomeStatementViewSchema>;

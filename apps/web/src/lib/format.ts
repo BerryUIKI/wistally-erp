@@ -36,3 +36,16 @@ export function formatMoney(value: string): string {
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
+
+/**
+ * Renders a signed balance with its accounting side: "600.00 Dr", "400.00 Cr".
+ * A zero balance has no side, so it renders as a plain "0.00".
+ */
+export function formatDrCr(value: string): string {
+  const negative = value.startsWith('-');
+  const rendered = formatMoney(negative ? value.slice(1) : value);
+  if (rendered === '0.00') {
+    return rendered;
+  }
+  return `${rendered} ${negative ? 'Cr' : 'Dr'}`;
+}

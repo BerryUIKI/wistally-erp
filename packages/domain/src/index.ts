@@ -15,6 +15,7 @@ export * from './accounting/ports/account.repository.js';
 export * from './accounting/ports/journal-entry.repository.js';
 export * from './accounting/ports/ledger.repository.js';
 export * from './accounting/ports/period.repository.js';
+export * from './accounting/reports.js';
 export * from './catalog/model/item-category.js';
 export * from './catalog/model/item.js';
 export * from './catalog/model/uom.js';

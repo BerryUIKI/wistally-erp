@@ -42,6 +42,7 @@ ADR. A decision that is later overturned gets a new ADR marked `Supersedes`.
 | [0006](adr/0006-immutable-documents.md) | Posted documents are immutable; corrections are reversals |
 | [0007](adr/0007-money-representation.md) | Money is a `Money` value object backed by `BigInt` at 6 decimal places |
 | [0008](adr/0008-mysql-primary-postgres-shelved.md) | MySQL 8 is the primary database; PostgreSQL is shelved (supersedes 0003) |
+| [0009](adr/0009-report-aggregation-in-the-repository.md) | Reports aggregate in the repository, not in database views |
 
 ## Documentation rules
 
