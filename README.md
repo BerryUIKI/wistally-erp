@@ -23,6 +23,8 @@ Monorepo · trunk-based development · TypeScript end to end.
   gapless document numbers, and an append-only ledger behind every posting
 - a posting engine that turns business events into journals through configurable account
   mappings, with the debit/credit structure held in code
+- a trial balance, general ledger detail, balance sheet and income statement read straight from the
+  ledger, with the balance sheet carrying unclosed profit so it balances before any period close
 - append-only audit log written inside the same transaction as the change
 - gapless document numbering service
 - in-database job queue with a scheduled maintenance job

@@ -334,32 +334,36 @@ accounts, validated at install time.
 
 ## 12. Report queries
 
-**Rule: aggregation belongs in SQL, not TypeScript.**
+**Rule: aggregation belongs in SQL, not TypeScript.** Report figures are summed by the database and
+joined to the chart of accounts in the application layer; no use case adds up ledger rows in memory.
 
 ```sql
--- trial balance (illustrative)
-CREATE VIEW v_trial_balance AS
-SELECT
-  le.company_id,
-  le.account_id,
-  le.period_id,
-  SUM(le.debit_amount)  AS debit_total,
-  SUM(le.credit_amount) AS credit_total,
-  SUM(le.debit_amount - le.credit_amount) AS balance
+-- what the repository issues for totalsByAccount, with the range as parameters
+SELECT le.account_id,
+       SUM(le.debit_amount)  AS debit_total,
+       SUM(le.credit_amount) AS credit_total
 FROM ledger_entries le
-WHERE le.is_reversed = false
-GROUP BY le.company_id, le.account_id, le.period_id;
+WHERE le.company_id = ?
+  AND le.entry_date BETWEEN ? AND ?
+GROUP BY le.account_id;
 ```
+
+**Amended by [ADR-0009](adr/0009-report-aggregation-in-the-repository.md): the SQL lives in the
+repository, not in database views.** Every report is parameterised by a date range, and a view cannot
+take parameters; a period-keyed `v_trial_balance` would also be unable to answer the balance sheet's
+as-of date. The contract is declared in `packages/domain` (`LedgerRepository`) and implemented in
+`packages/db/src/repositories/ledger.repository.ts`.
 
 | Type | Approach | When to upgrade |
 |---|---|---|
-| GL detail, trial balance | View | — |
-| Inventory ledger | View + indexes | — |
-| Aging | View | Materialize past 1M open items |
-| Financial statements | View | Same |
-| Multi-dimensional analysis | Materialized view + scheduled refresh | Phase two |
+| GL detail, trial balance | Repository SQL, `groupBy` on `ledger_entries` | — |
+| Inventory ledger | Read off `stock_transactions` with its existing indexes | — |
+| Aging | Repository SQL | Materialize past 1M open items |
+| Financial statements | Same repository aggregates as the trial balance | Materialize at M6 if measured slow |
+| Multi-dimensional analysis | A materialized summary table refreshed by a job | Phase two |
 
-**Views live in migrations** and are versioned with the schema. Changes to views follow expand-contract too.
+There are no views in the MVP. If one is ever added, it lives in a migration and follows expand-contract
+like any other schema change.
 
 ## 13. Data volume estimates
 

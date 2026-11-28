@@ -12,8 +12,12 @@ import {
   CreateWarehouseUseCase,
   DeleteAccountUseCase,
   DeleteUomConversionUseCase,
+  GetBalanceSheetUseCase,
+  GetGeneralLedgerUseCase,
+  GetIncomeStatementUseCase,
   GetItemUseCase,
   GetPartyUseCase,
+  GetTrialBalanceUseCase,
   ImportChartUseCase,
   ListAccountMappingsUseCase,
   ListAccountsUseCase,
@@ -894,6 +898,66 @@ import { CryptoTokenGenerator } from './token-generator.js';
       ],
     },
     {
+      provide: GetTrialBalanceUseCase,
+      useFactory: (
+        uow: UnitOfWork,
+        accounts: AccountRepository,
+        ledger: LedgerRepository,
+        companies: CompanyRepository,
+      ) => new GetTrialBalanceUseCase(uow, accounts, ledger, companies),
+      inject: [
+        TOKENS.UNIT_OF_WORK,
+        TOKENS.ACCOUNT_REPOSITORY,
+        TOKENS.LEDGER_REPOSITORY,
+        TOKENS.COMPANY_REPOSITORY,
+      ],
+    },
+    {
+      provide: GetGeneralLedgerUseCase,
+      useFactory: (
+        uow: UnitOfWork,
+        accounts: AccountRepository,
+        ledger: LedgerRepository,
+        companies: CompanyRepository,
+      ) => new GetGeneralLedgerUseCase(uow, accounts, ledger, companies),
+      inject: [
+        TOKENS.UNIT_OF_WORK,
+        TOKENS.ACCOUNT_REPOSITORY,
+        TOKENS.LEDGER_REPOSITORY,
+        TOKENS.COMPANY_REPOSITORY,
+      ],
+    },
+    {
+      provide: GetBalanceSheetUseCase,
+      useFactory: (
+        uow: UnitOfWork,
+        accounts: AccountRepository,
+        ledger: LedgerRepository,
+        companies: CompanyRepository,
+      ) => new GetBalanceSheetUseCase(uow, accounts, ledger, companies),
+      inject: [
+        TOKENS.UNIT_OF_WORK,
+        TOKENS.ACCOUNT_REPOSITORY,
+        TOKENS.LEDGER_REPOSITORY,
+        TOKENS.COMPANY_REPOSITORY,
+      ],
+    },
+    {
+      provide: GetIncomeStatementUseCase,
+      useFactory: (
+        uow: UnitOfWork,
+        accounts: AccountRepository,
+        ledger: LedgerRepository,
+        companies: CompanyRepository,
+      ) => new GetIncomeStatementUseCase(uow, accounts, ledger, companies),
+      inject: [
+        TOKENS.UNIT_OF_WORK,
+        TOKENS.ACCOUNT_REPOSITORY,
+        TOKENS.LEDGER_REPOSITORY,
+        TOKENS.COMPANY_REPOSITORY,
+      ],
+    },
+    {
       provide: MappingAccountResolver,
       useFactory: (mappings: AccountMappingRepository): AccountResolver =>
         new MappingAccountResolver(mappings),
@@ -1033,6 +1097,10 @@ import { CryptoTokenGenerator } from './token-generator.js';
     PostingService,
     ListAccountMappingsUseCase,
     SetAccountMappingUseCase,
+    GetTrialBalanceUseCase,
+    GetGeneralLedgerUseCase,
+    GetBalanceSheetUseCase,
+    GetIncomeStatementUseCase,
   ],
 })
 export class InfrastructureModule {}
