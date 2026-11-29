@@ -28,6 +28,8 @@ export const ACCOUNT_MAPPING_KEYS = [
   'income.stocktake.surplus',
   'pending.property',
   'equity.opening',
+  'equity.currentProfit',
+  'equity.retained',
 ] as const;
 
 export type AccountMappingKey = (typeof ACCOUNT_MAPPING_KEYS)[number];
@@ -122,6 +124,18 @@ export const ACCOUNT_MAPPING_DEFINITIONS: readonly AccountMappingDefinition[] = 
     label: 'Opening balance offset',
     description: 'The balancing account for opening balances.',
     defaultCode: '3001',
+  },
+  {
+    key: 'equity.currentProfit',
+    label: 'Current year profit',
+    description: 'Where a period close rolls the revenue and expenses of the period.',
+    defaultCode: '3103',
+  },
+  {
+    key: 'equity.retained',
+    label: 'Retained earnings',
+    description: 'Where the year-end close moves the current year profit.',
+    defaultCode: '3104',
   },
 ];
 

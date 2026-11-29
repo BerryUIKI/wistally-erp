@@ -15,6 +15,7 @@ import { UomsController } from './modules/catalog/uoms.controller.js';
 import { HealthController } from './modules/health/health.controller.js';
 import { InventoryController } from './modules/inventory/inventory.controller.js';
 import { StockDocumentsController } from './modules/inventory/stock-documents.controller.js';
+import { PeriodsController } from './modules/org/periods.controller.js';
 import { WarehousesController } from './modules/org/warehouses.controller.js';
 import { PartiesController } from './modules/party/parties.controller.js';
 
@@ -28,6 +29,7 @@ import { PartiesController } from './modules/party/parties.controller.js';
     AccountMappingsController,
     ReportsController,
     WarehousesController,
+    PeriodsController,
     PartiesController,
     CategoriesController,
     UomsController,
