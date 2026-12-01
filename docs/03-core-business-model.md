@@ -600,6 +600,8 @@ Recording weak points honestly prevents them from later appearing as "surprises"
 |---|---|---|
 | Cost restoration on cross-period reversal | Reversal uses the original cost, but the current average has moved, so inventory value can go negative | Clamp to zero plus an audit record; a proper fix is the cost-layer model in phase two |
 | FX gain/loss on cross-currency settlement | Not supported in the MVP | Phase two |
+| Over-receipt tolerance | Fixed at zero: a receipt beyond the ordered quantity is rejected. The invariant in [02 §4.5](02-domain-model.md#45-purchasing) calls for a configurable tolerance | A company setting, added with the purchase invoice slice |
+| Reversing a posted goods receipt | Not built yet. The shared state machine has `reversed`, but no action reaches it, so a posted receipt cannot be corrected | Slice two, together with purchase invoices and their reversal |
 | Freight and duty allocation into inventory cost | Entered manually on the receipt in the MVP | Phase two: a cost allocation document |
 | Partial invoicing of split receipts | Supported, but variance logic is simple | Iterate based on actual customer use |
 | Close performance on large periods | Not yet measured | Load test in M4; batch the closing entry if needed |
