@@ -18,6 +18,8 @@ import { StockDocumentsController } from './modules/inventory/stock-documents.co
 import { PeriodsController } from './modules/org/periods.controller.js';
 import { WarehousesController } from './modules/org/warehouses.controller.js';
 import { PartiesController } from './modules/party/parties.controller.js';
+import { GoodsReceiptsController } from './modules/purchasing/goods-receipts.controller.js';
+import { PurchaseOrdersController } from './modules/purchasing/purchase-orders.controller.js';
 
 @Module({
   imports: [InfrastructureModule],
@@ -36,6 +38,8 @@ import { PartiesController } from './modules/party/parties.controller.js';
     ItemsController,
     InventoryController,
     StockDocumentsController,
+    PurchaseOrdersController,
+    GoodsReceiptsController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CsrfGuard },
