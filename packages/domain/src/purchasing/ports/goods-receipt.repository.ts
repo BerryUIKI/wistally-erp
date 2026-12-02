@@ -33,6 +33,18 @@ export interface GoodsReceiptRepository {
   /** Version-guarded status/posting update of the header. */
   update(tx: Tx, receipt: GoodsReceipt): Promise<boolean>;
 
+  /**
+   * Locks the receipt header and returns it with its lines.
+   *
+   * Invoices against one receipt take this lock before writing anything, so two
+   * concurrent invoices see each other's `invoicedQuantity` and the second one
+   * cannot over-invoice.
+   */
+  lockById(tx: Tx, companyId: string, id: string): Promise<GoodsReceipt | null>;
+
+  /** Version-guarded write of the lines' invoiced quantities. */
+  updateInvoiced(tx: Tx, receipt: GoodsReceipt): Promise<boolean>;
+
   findById(tx: Tx, companyId: string, id: string): Promise<GoodsReceiptListRow | null>;
   list(tx: Tx, companyId: string, filter: ListGoodsReceiptsFilter): Promise<GoodsReceiptListRow[]>;
 }

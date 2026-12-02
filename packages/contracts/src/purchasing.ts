@@ -155,6 +155,10 @@ export const goodsReceiptLineViewSchema = z.object({
   netAmount: z.string(),
   taxAmount: z.string(),
   grossAmount: z.string(),
+  /** How much of this line is already invoiced. */
+  invoicedQuantity: z.string(),
+  /** Received minus invoiced; what an invoice can still draw on. */
+  remainingToInvoice: z.string(),
 });
 
 export type GoodsReceiptLineView = z.infer<typeof goodsReceiptLineViewSchema>;
@@ -195,3 +199,87 @@ export const listGoodsReceiptsQuerySchema = z.object({
 });
 
 export type ListGoodsReceiptsQuery = z.infer<typeof listGoodsReceiptsQuerySchema>;
+
+// —— Purchase invoices ————————————————————————————————————————
+
+export const purchaseInvoiceLineRequestSchema = z.object({
+  goodsReceiptLineId: z.string().uuid(),
+  quantity: positiveQuantity,
+  /** Tax exclusive; may differ from the receipt's price. */
+  unitPrice: amount,
+  taxRate,
+});
+
+export type PurchaseInvoiceLineRequest = z.infer<typeof purchaseInvoiceLineRequestSchema>;
+
+export const createPurchaseInvoiceRequestSchema = z.object({
+  goodsReceiptId: z.string().uuid(),
+  invoiceDate: businessDate,
+  /** Defaults to the invoice date plus the supplier's payment terms. */
+  dueDate: businessDate.optional(),
+  note: note.optional(),
+  lines: z
+    .array(purchaseInvoiceLineRequestSchema)
+    .min(1, 'Add at least one line')
+    .max(200, 'An invoice holds at most 200 lines'),
+});
+
+export type CreatePurchaseInvoiceRequest = z.infer<typeof createPurchaseInvoiceRequestSchema>;
+
+export const purchaseInvoiceLineViewSchema = z.object({
+  id: z.string().uuid(),
+  lineNo: z.number(),
+  goodsReceiptLineId: z.string().uuid(),
+  purchaseOrderLineId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  itemSku: z.string(),
+  itemName: z.string(),
+  baseUomCode: z.string(),
+  quantity: z.string(),
+  unitPrice: z.string(),
+  taxRate: z.string(),
+  netAmount: z.string(),
+  taxAmount: z.string(),
+  grossAmount: z.string(),
+  accruedNetAmount: z.string(),
+  accruedTaxAmount: z.string(),
+});
+
+export type PurchaseInvoiceLineView = z.infer<typeof purchaseInvoiceLineViewSchema>;
+
+export const purchaseInvoiceViewSchema = z.object({
+  id: z.string().uuid(),
+  docNo: z.string(),
+  goodsReceiptId: z.string().uuid(),
+  receiptDocNo: z.string(),
+  purchaseOrderId: z.string().uuid(),
+  supplierPartyId: z.string().uuid(),
+  supplierCode: z.string(),
+  supplierName: z.string(),
+  invoiceDate: z.string(),
+  dueDate: z.string(),
+  status: documentStatusSchema,
+  currency: z.string(),
+  netAmount: z.string(),
+  taxAmount: z.string(),
+  grossAmount: z.string(),
+  note: z.string().nullable(),
+  lines: z.array(purchaseInvoiceLineViewSchema),
+  postedAt: z.string().nullable(),
+  postedBy: z.string().nullable(),
+  createdAt: z.string(),
+  createdBy: z.string().uuid(),
+  updatedAt: z.string(),
+  version: z.number(),
+});
+
+export type PurchaseInvoiceView = z.infer<typeof purchaseInvoiceViewSchema>;
+
+export const listPurchaseInvoicesQuerySchema = z.object({
+  status: documentStatusSchema.optional(),
+  goodsReceiptId: z.string().uuid().optional(),
+  supplierPartyId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+export type ListPurchaseInvoicesQuery = z.infer<typeof listPurchaseInvoicesQuerySchema>;

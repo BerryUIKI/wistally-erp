@@ -55,8 +55,13 @@ export function lineAmounts(
     return failWith('PURCHASING.INVALID_UNIT_PRICE', 'A unit price cannot be negative');
   }
   const net = unitPrice.mulByQuantity(quantity);
-  const tax = net.mulByRatio(taxRate.micro, TAX_RATE_FACTOR);
+  const tax = taxOn(net, taxRate);
   return ok({ net, tax, gross: net.add(tax) });
+}
+
+/** Tax on a net amount at the given rate, rounded once at six decimals. */
+export function taxOn(net: Money, taxRate: Quantity): Money {
+  return net.mulByRatio(taxRate.micro, TAX_RATE_FACTOR);
 }
 
 export interface AmountTotals {

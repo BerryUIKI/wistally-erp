@@ -181,6 +181,7 @@ export const goodsReceiptLines = mysqlTable(
     netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull(),
     taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull(),
     grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
+    invoicedQty: decimal('invoiced_qty', { precision: 19, scale: 6 }).notNull().default('0.000000'),
   },
   (table) => [
     uniqueIndex('uq_goods_receipt_lines_no').on(table.goodsReceiptId, table.lineNo),
@@ -195,5 +196,116 @@ export const goodsReceiptLines = mysqlTable(
     check('ck_goods_receipt_lines_quantity', sql`${table.quantity} > 0`),
     check('ck_goods_receipt_lines_price', sql`${table.unitPrice} >= 0`),
     check('ck_goods_receipt_lines_tax_rate', sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`),
+    check(
+      'ck_goods_receipt_lines_invoiced',
+      sql`${table.invoicedQty} >= 0 and ${table.invoicedQty} <= ${table.quantity}`,
+    ),
+  ],
+);
+
+/**
+ * A supplier's invoice for goods that were received.
+ *
+ * The invoice reverses the receipt's accrual at the receipt price and books any
+ * price difference to inventory, so its lines keep both the invoice price and
+ * the accrued amounts they clear.
+ */
+export const purchaseInvoices = mysqlTable(
+  'purchase_invoices',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    docNo: varchar('doc_no', { length: 32 }).notNull(),
+    goodsReceiptId: char('goods_receipt_id', { length: 36 })
+      .notNull()
+      .references(() => goodsReceipts.id),
+    purchaseOrderId: char('purchase_order_id', { length: 36 })
+      .notNull()
+      .references(() => purchaseOrders.id),
+    supplierPartyId: char('supplier_party_id', { length: 36 })
+      .notNull()
+      .references(() => parties.id),
+    invoiceDate: date('invoice_date', { mode: 'string' }).notNull(),
+    dueDate: date('due_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 16 }).notNull().default('draft'),
+    currency: char('currency', { length: 3 }).notNull(),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    note: varchar('note', { length: 200 }),
+    postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
+    postedBy: char('posted_by', { length: 36 }),
+    reversalOfId: char('reversal_of_id', { length: 36 }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('uq_purchase_invoices_company_doc').on(table.companyId, table.docNo),
+    uniqueIndex('uq_purchase_invoices_reversal').on(table.reversalOfId),
+    index('idx_purchase_invoices_company_date').on(table.companyId, table.invoiceDate),
+    index('idx_purchase_invoices_company_receipt').on(table.companyId, table.goodsReceiptId),
+    index('idx_purchase_invoices_company_status').on(table.companyId, table.status),
+    check(
+      'ck_purchase_invoices_status',
+      sql`${table.status} in ('draft','submitted','approved','posted','cancelled','reversed')`,
+    ),
+    check(
+      'ck_purchase_invoices_amounts',
+      sql`${table.netAmount} >= 0 and ${table.taxAmount} >= 0 and ${table.grossAmount} >= 0`,
+    ),
+    check('ck_purchase_invoices_due', sql`${table.dueDate} >= ${table.invoiceDate}`),
+  ],
+);
+
+export const purchaseInvoiceLines = mysqlTable(
+  'purchase_invoice_lines',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    purchaseInvoiceId: char('purchase_invoice_id', { length: 36 }).notNull(),
+    goodsReceiptLineId: char('goods_receipt_line_id', { length: 36 }).notNull(),
+    purchaseOrderLineId: char('purchase_order_line_id', { length: 36 }).notNull(),
+    itemId: char('item_id', { length: 36 })
+      .notNull()
+      .references(() => items.id),
+    lineNo: int('line_no').notNull(),
+    quantity: decimal('quantity', { precision: 19, scale: 6 }).notNull(),
+    unitPrice: decimal('unit_price', { precision: 19, scale: 6 }).notNull(),
+    taxRate: decimal('tax_rate', { precision: 7, scale: 6 }).notNull().default('0.000000'),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull(),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull(),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
+    accruedNetAmount: decimal('accrued_net_amount', { precision: 19, scale: 6 }).notNull(),
+    accruedTaxAmount: decimal('accrued_tax_amount', { precision: 19, scale: 6 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_purchase_invoice_lines_no').on(table.purchaseInvoiceId, table.lineNo),
+    // Named by hand: the generated names run past MySQL's 64-character limit.
+    foreignKey({
+      name: 'fk_purchase_invoice_lines_invoice',
+      columns: [table.purchaseInvoiceId],
+      foreignColumns: [purchaseInvoices.id],
+    }),
+    foreignKey({
+      name: 'fk_purchase_invoice_lines_receipt_line',
+      columns: [table.goodsReceiptLineId],
+      foreignColumns: [goodsReceiptLines.id],
+    }),
+    foreignKey({
+      name: 'fk_purchase_invoice_lines_order_line',
+      columns: [table.purchaseOrderLineId],
+      foreignColumns: [purchaseOrderLines.id],
+    }),
+    index('idx_purchase_invoice_lines_receipt_line').on(table.goodsReceiptLineId),
+    index('idx_purchase_invoice_lines_company_item').on(table.companyId, table.itemId),
+    check('ck_purchase_invoice_lines_quantity', sql`${table.quantity} > 0`),
+    check('ck_purchase_invoice_lines_price', sql`${table.unitPrice} >= 0`),
+    check(
+      'ck_purchase_invoice_lines_tax_rate',
+      sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`,
+    ),
   ],
 );

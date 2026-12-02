@@ -1,0 +1,152 @@
+import type {
+  ListOpenItemsFilter,
+  OpenItem,
+  OpenItemListRow,
+  OpenItemRepository,
+  OpenItemSourceType,
+  OpenItemStatus,
+  OpenItemType,
+} from '@wistally/domain';
+import { OpenItem as OpenItemModel } from '@wistally/domain';
+import type { Tx } from '@wistally/kernel';
+import { Money } from '@wistally/kernel';
+import { type SQL, and, asc, desc, eq } from 'drizzle-orm';
+
+import type { Database } from '../client.js';
+import { openItems } from '../schema/arap.js';
+import { parties } from '../schema/party.js';
+import { asDb } from './tx.js';
+
+type OpenItemRow = typeof openItems.$inferSelect;
+
+function toOpenItem(row: OpenItemRow): OpenItem {
+  return OpenItemModel.rehydrate({
+    id: row.id,
+    companyId: row.companyId,
+    partyId: row.partyId,
+    type: row.type as OpenItemType,
+    sourceType: row.sourceType as OpenItemSourceType,
+    sourceId: row.sourceId,
+    sourceNo: row.sourceNo,
+    docDate: row.docDate,
+    dueDate: row.dueDate,
+    currency: row.currency,
+    totalAmount: Money.fromString(row.totalAmount, row.currency),
+    settledAmount: Money.fromString(row.settledAmount, row.currency),
+    remainingAmount: Money.fromString(row.remainingAmount, row.currency),
+    status: row.status as OpenItemStatus,
+    createdAt: row.createdAt,
+    createdBy: row.createdBy,
+    updatedAt: row.updatedAt,
+    updatedBy: row.updatedBy,
+    version: row.version,
+  });
+}
+
+export class DrizzleOpenItemRepository implements OpenItemRepository {
+  async insert(tx: Tx, item: OpenItem): Promise<void> {
+    const props = item.snapshot;
+    await asDb(tx).insert(openItems).values({
+      id: props.id,
+      companyId: props.companyId,
+      partyId: props.partyId,
+      type: props.type,
+      sourceType: props.sourceType,
+      sourceId: props.sourceId,
+      sourceNo: props.sourceNo,
+      docDate: props.docDate,
+      dueDate: props.dueDate,
+      currency: props.currency,
+      totalAmount: props.totalAmount.toStorageString(),
+      settledAmount: props.settledAmount.toStorageString(),
+      remainingAmount: props.remainingAmount.toStorageString(),
+      status: props.status,
+      createdAt: props.createdAt,
+      createdBy: props.createdBy,
+      updatedAt: props.updatedAt,
+      updatedBy: props.updatedBy,
+      version: props.version,
+    });
+  }
+
+  async findById(tx: Tx, companyId: string, id: string): Promise<OpenItem | null> {
+    const rows = await asDb(tx)
+      .select()
+      .from(openItems)
+      .where(and(eq(openItems.companyId, companyId), eq(openItems.id, id)))
+      .limit(1);
+    const row = rows[0];
+    return row ? toOpenItem(row) : null;
+  }
+
+  async findBySource(
+    tx: Tx,
+    companyId: string,
+    sourceType: OpenItemSourceType,
+    sourceId: string,
+  ): Promise<OpenItem | null> {
+    const rows = await asDb(tx)
+      .select()
+      .from(openItems)
+      .where(
+        and(
+          eq(openItems.companyId, companyId),
+          eq(openItems.sourceType, sourceType),
+          eq(openItems.sourceId, sourceId),
+        ),
+      )
+      .limit(1);
+    const row = rows[0];
+    return row ? toOpenItem(row) : null;
+  }
+
+  async list(tx: Tx, companyId: string, filter: ListOpenItemsFilter): Promise<OpenItemListRow[]> {
+    const db: Database = asDb(tx);
+    const conditions: SQL[] = [eq(openItems.companyId, companyId)];
+    if (filter.type) {
+      conditions.push(eq(openItems.type, filter.type));
+    }
+    if (filter.partyId) {
+      conditions.push(eq(openItems.partyId, filter.partyId));
+    }
+    if (filter.status) {
+      conditions.push(eq(openItems.status, filter.status));
+    }
+
+    const rows = await db
+      .select({
+        item: openItems,
+        partyCode: parties.code,
+        partyName: parties.name,
+      })
+      .from(openItems)
+      .innerJoin(parties, eq(parties.id, openItems.partyId))
+      .where(and(...conditions))
+      .orderBy(asc(openItems.dueDate), desc(openItems.createdAt))
+      .limit(filter.limit);
+
+    return rows.map((row) => ({
+      item: toOpenItem(row.item),
+      partyCode: row.partyCode,
+      partyName: row.partyName,
+    }));
+  }
+
+  async deleteBySource(
+    tx: Tx,
+    companyId: string,
+    sourceType: OpenItemSourceType,
+    sourceId: string,
+  ): Promise<boolean> {
+    const [result] = await asDb(tx)
+      .delete(openItems)
+      .where(
+        and(
+          eq(openItems.companyId, companyId),
+          eq(openItems.sourceType, sourceType),
+          eq(openItems.sourceId, sourceId),
+        ),
+      );
+    return result.affectedRows > 0;
+  }
+}

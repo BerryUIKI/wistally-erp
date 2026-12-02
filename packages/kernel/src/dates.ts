@@ -5,6 +5,8 @@
  * accounting day must mean the same thing regardless of the server's zone.
  */
 
+import { ArgumentError } from './result.js';
+
 export const BUSINESS_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -42,4 +44,25 @@ export function businessDate(date: Date, timeZone: string): string {
   const lookup = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.find((part) => part.type === type)?.value ?? '';
   return `${lookup('year')}-${lookup('month')}-${lookup('day')}`;
+}
+
+/**
+ * Moves a business date by whole calendar days, e.g. payment terms.
+ *
+ * The arithmetic runs in UTC so a daylight-saving change can never shift the
+ * result by a day.
+ */
+export function addDays(date: string, days: number): string {
+  if (!isBusinessDate(date)) {
+    throw new ArgumentError(`Invalid business date: "${date}"`, { date });
+  }
+  if (!Number.isInteger(days)) {
+    throw new ArgumentError(`Invalid day count: ${days}`, { days });
+  }
+  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  const shifted = new Date(Date.UTC(year, month - 1, day) + days * 86_400_000);
+  const nextYear = shifted.getUTCFullYear();
+  const nextMonth = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const nextDay = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${nextYear}-${nextMonth}-${nextDay}`;
 }
