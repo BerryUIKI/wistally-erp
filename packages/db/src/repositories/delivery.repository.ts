@@ -44,6 +44,7 @@ function toLineProps(row: LineRow, currency: string): DeliveryLineProps {
     grossAmount: Money.fromString(row.grossAmount, currency),
     unitCost: row.unitCost === null ? null : Money.fromString(row.unitCost, currency),
     costAmount: row.costAmount === null ? null : Money.fromString(row.costAmount, currency),
+    invoicedQuantity: Quantity.fromString(row.invoicedQty),
   };
 }
 
@@ -101,6 +102,7 @@ function lineValues(delivery: Delivery) {
     grossAmount: line.grossAmount.toStorageString(),
     unitCost: line.unitCost?.toStorageString() ?? null,
     costAmount: line.costAmount?.toStorageString() ?? null,
+    invoicedQty: line.invoicedQuantity.toStorageString(),
   }));
 }
 
@@ -146,6 +148,7 @@ async function labeledLines(
       grossAmount: deliveryLines.grossAmount,
       unitCost: deliveryLines.unitCost,
       costAmount: deliveryLines.costAmount,
+      invoicedQty: deliveryLines.invoicedQty,
       itemSku: items.sku,
       itemName: items.name,
       baseUomCode: uoms.code,
@@ -271,10 +274,33 @@ export class DrizzleDeliveryRepository implements DeliveryRepository {
         .set({
           unitCost: line.unitCost?.toStorageString() ?? null,
           costAmount: line.costAmount?.toStorageString() ?? null,
+          invoicedQty: line.invoicedQuantity.toStorageString(),
         })
         .where(eq(deliveryLines.id, line.id));
     }
     return true;
+  }
+
+  async lockById(tx: Tx, companyId: string, id: string): Promise<Delivery | null> {
+    const db = asDb(tx);
+    const rows = await db
+      .select()
+      .from(deliveries)
+      .where(and(eq(deliveries.companyId, companyId), eq(deliveries.id, id)))
+      .for('update');
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+    const lines = await db
+      .select()
+      .from(deliveryLines)
+      .where(eq(deliveryLines.deliveryId, id))
+      .orderBy(asc(deliveryLines.lineNo));
+    return toDelivery(
+      row,
+      lines.map((line) => toLineProps(line, row.currency)),
+    );
   }
 
   async findById(tx: Tx, companyId: string, id: string): Promise<DeliveryListRow | null> {

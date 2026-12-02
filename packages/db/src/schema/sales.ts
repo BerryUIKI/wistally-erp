@@ -5,6 +5,7 @@ import {
   date,
   datetime,
   decimal,
+  foreignKey,
   index,
   int,
   mysqlTable,
@@ -192,6 +193,7 @@ export const deliveryLines = mysqlTable(
     grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
     unitCost: decimal('unit_cost', { precision: 19, scale: 6 }),
     costAmount: decimal('cost_amount', { precision: 19, scale: 6 }),
+    invoicedQty: decimal('invoiced_qty', { precision: 19, scale: 6 }).notNull().default('0.000000'),
   },
   (table) => [
     uniqueIndex('uq_delivery_lines_no').on(table.deliveryId, table.lineNo),
@@ -201,5 +203,113 @@ export const deliveryLines = mysqlTable(
     check('ck_delivery_lines_price', sql`${table.unitPrice} >= 0`),
     check('ck_delivery_lines_tax_rate', sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`),
     check('ck_delivery_lines_cost', sql`${table.costAmount} is null or ${table.costAmount} >= 0`),
+    check(
+      'ck_delivery_lines_invoiced',
+      sql`${table.invoicedQty} >= 0 and ${table.invoicedQty} <= ${table.quantity}`,
+    ),
+  ],
+);
+
+/**
+ * A customer's invoice for goods that were delivered.
+ *
+ * The cost was booked when the goods shipped, so the invoice only moves revenue,
+ * output tax and the receivable. Its lines keep the price this invoice charges,
+ * which may differ from the delivery's.
+ */
+export const salesInvoices = mysqlTable(
+  'sales_invoices',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    docNo: varchar('doc_no', { length: 32 }).notNull(),
+    deliveryId: char('delivery_id', { length: 36 })
+      .notNull()
+      .references(() => deliveries.id),
+    salesOrderId: char('sales_order_id', { length: 36 })
+      .notNull()
+      .references(() => salesOrders.id),
+    customerPartyId: char('customer_party_id', { length: 36 })
+      .notNull()
+      .references(() => parties.id),
+    invoiceDate: date('invoice_date', { mode: 'string' }).notNull(),
+    dueDate: date('due_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 16 }).notNull().default('draft'),
+    currency: char('currency', { length: 3 }).notNull(),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    note: varchar('note', { length: 200 }),
+    postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
+    postedBy: char('posted_by', { length: 36 }),
+    reversalOfId: char('reversal_of_id', { length: 36 }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('uq_sales_invoices_company_doc').on(table.companyId, table.docNo),
+    uniqueIndex('uq_sales_invoices_reversal').on(table.reversalOfId),
+    index('idx_sales_invoices_company_date').on(table.companyId, table.invoiceDate),
+    index('idx_sales_invoices_company_delivery').on(table.companyId, table.deliveryId),
+    index('idx_sales_invoices_company_customer').on(table.companyId, table.customerPartyId),
+    index('idx_sales_invoices_company_status').on(table.companyId, table.status),
+    check(
+      'ck_sales_invoices_status',
+      sql`${table.status} in ('draft','submitted','approved','posted','cancelled','reversed')`,
+    ),
+    check(
+      'ck_sales_invoices_amounts',
+      sql`${table.netAmount} >= 0 and ${table.taxAmount} >= 0 and ${table.grossAmount} >= 0`,
+    ),
+    check('ck_sales_invoices_due', sql`${table.dueDate} >= ${table.invoiceDate}`),
+  ],
+);
+
+export const salesInvoiceLines = mysqlTable(
+  'sales_invoice_lines',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    salesInvoiceId: char('sales_invoice_id', { length: 36 }).notNull(),
+    // The foreign key is declared by hand below, so no `.references()` here.
+    deliveryLineId: char('delivery_line_id', { length: 36 }).notNull(),
+    salesOrderLineId: char('sales_order_line_id', { length: 36 }).notNull(),
+    itemId: char('item_id', { length: 36 })
+      .notNull()
+      .references(() => items.id),
+    lineNo: int('line_no').notNull(),
+    quantity: decimal('quantity', { precision: 19, scale: 6 }).notNull(),
+    unitPrice: decimal('unit_price', { precision: 19, scale: 6 }).notNull(),
+    taxRate: decimal('tax_rate', { precision: 7, scale: 6 }).notNull().default('0.000000'),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull(),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull(),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_sales_invoice_lines_no').on(table.salesInvoiceId, table.lineNo),
+    // Named by hand: the generated name is 63 characters, too close to MySQL's limit of 64.
+    foreignKey({
+      name: 'fk_sales_invoice_lines_invoice',
+      columns: [table.salesInvoiceId],
+      foreignColumns: [salesInvoices.id],
+    }),
+    foreignKey({
+      name: 'fk_sales_invoice_lines_delivery_line',
+      columns: [table.deliveryLineId],
+      foreignColumns: [deliveryLines.id],
+    }),
+    foreignKey({
+      name: 'fk_sales_invoice_lines_order_line',
+      columns: [table.salesOrderLineId],
+      foreignColumns: [salesOrderLines.id],
+    }),
+    index('idx_sales_invoice_lines_delivery_line').on(table.deliveryLineId),
+    index('idx_sales_invoice_lines_company_item').on(table.companyId, table.itemId),
+    check('ck_sales_invoice_lines_quantity', sql`${table.quantity} > 0`),
+    check('ck_sales_invoice_lines_price', sql`${table.unitPrice} >= 0`),
+    check('ck_sales_invoice_lines_tax_rate', sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`),
   ],
 );

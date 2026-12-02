@@ -57,6 +57,8 @@ export function toDeliveryView(row: DeliveryListRow): DeliveryView {
       grossAmount: line.grossAmount.toStorageString(),
       unitCost: line.unitCost?.toStorageString() ?? null,
       costAmount: line.costAmount?.toStorageString() ?? null,
+      invoicedQuantity: line.invoicedQuantity.toStorageString(),
+      remainingToInvoice: row.delivery.outstandingToInvoice(line).toStorageString(),
     })),
     postedAt: props.postedAt?.toISOString() ?? null,
     postedBy: props.postedBy,

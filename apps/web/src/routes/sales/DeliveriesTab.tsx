@@ -267,6 +267,7 @@ function DeliveryDetail({
             <th className="px-5 py-3 text-right font-medium">Unit price</th>
             <th className="px-5 py-3 text-right font-medium">Tax</th>
             <th className="px-5 py-3 text-right font-medium">Gross</th>
+            <th className="px-5 py-3 text-right font-medium">Invoiced</th>
             <th className="px-5 py-3 text-right font-medium">Unit cost</th>
             <th className="px-5 py-3 text-right font-medium">Cost</th>
           </tr>
@@ -290,6 +291,12 @@ function DeliveryDetail({
               <td className="px-5 py-3 text-right font-mono text-slate-900">
                 {formatMoney(line.grossAmount)}
               </td>
+              <td
+                className="px-5 py-3 text-right font-mono text-slate-600"
+                title={`still uninvoiced: ${trimZeros(line.remainingToInvoice)}`}
+              >
+                {trimZeros(line.invoicedQuantity)}
+              </td>
               <td className="px-5 py-3 text-right font-mono text-slate-600">
                 {line.unitCost === null ? '—' : formatMoney(line.unitCost)}
               </td>
@@ -307,6 +314,7 @@ function DeliveryDetail({
             <td className="px-5 py-3 text-right font-mono font-semibold text-slate-900">
               {formatMoney(delivery.grossAmount)}
             </td>
+            <td className="px-5 py-3" />
             <td className="px-5 py-3" />
             <td className="px-5 py-3 text-right font-mono font-semibold text-slate-900">
               {delivery.costAmount === null ? '—' : formatMoney(delivery.costAmount)}

@@ -31,8 +31,11 @@ export interface ListDeliveriesFilter {
 export interface DeliveryRepository {
   insert(tx: Tx, delivery: Delivery): Promise<void>;
 
-  /** Version-guarded header write; lines only change when the cost is recorded. */
+  /** Version-guarded header write; lines change when the cost or invoicing does. */
   update(tx: Tx, delivery: Delivery): Promise<boolean>;
+
+  /** Locks the delivery header; invoicing re-checks the cumulative quantities under it. */
+  lockById(tx: Tx, companyId: string, id: string): Promise<Delivery | null>;
 
   findById(tx: Tx, companyId: string, id: string): Promise<DeliveryListRow | null>;
   list(tx: Tx, companyId: string, filter: ListDeliveriesFilter): Promise<DeliveryListRow[]>;

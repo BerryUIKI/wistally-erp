@@ -607,6 +607,6 @@ Recording weak points honestly prevents them from later appearing as "surprises"
 | Freight and duty allocation into inventory cost | Not supported: a receipt books the item price only, and an invoice's difference goes to the price-variance line | Phase two: a cost allocation document |
 | Partial invoicing of split receipts | Supported, but variance logic is simple | Iterate based on actual customer use |
 | Sales price list | Not modelled: every sales order line carries a hand-entered price, and a party's payment terms are recorded but no default price is derived from them | A price list once customers ask for per-customer pricing |
-| Credit check basis | Exposure is the sum of receivable open items, which sales invoices open. Until those exist the check sees zero for every customer, so what it gates today is the order amount alone | Sales invoices in the next slice give the check real receivables to read |
+| Sales credit notes | A sales return is not modelled yet, and a posted sales invoice can only be corrected by a reversal in the next slice, not by a credit note | A credit note that reverses an invoice and settles its receivable when returns land |
 | Close performance on large periods | Not yet measured | Load test in M4; batch the closing entry if needed |
 | Report freshness | Computed live from journal entries; no materialization | Acceptable at single-month volumes; add materialized views past the threshold |
