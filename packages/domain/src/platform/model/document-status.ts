@@ -4,9 +4,9 @@ import { failWith, ok } from '@wistally/kernel';
 /**
  * The one document state machine of `docs/03 §2`.
  *
- * Purchasing documents share it rather than inventing their own. `submitted`
- * is part of the model even where a company may later disable the approval
- * step, so adding that setting does not change the states.
+ * Every document type shares it rather than inventing its own. `submitted` is
+ * part of the model even where a company may later disable the approval step,
+ * so adding that setting does not change the states.
  */
 export const DOCUMENT_STATUSES = [
   'draft',
@@ -49,17 +49,19 @@ export interface DocumentHeaderState {
  * Applies one transition, or explains why it is not allowed.
  *
  * `entity` only shapes the message; every refusal carries the same stable code
- * so the frontend can reload the document and show its real state.
+ * so the frontend can reload the document and show its real state. The prefix
+ * keeps the code in the calling context's namespace.
  */
 export function requireTransition(
   header: DocumentHeaderState,
   to: DocumentStatus,
   input: { readonly actorId: string; readonly now: Date },
   entity: string,
+  codePrefix = 'PURCHASING',
 ): Result<TransitionOutcome> {
   if (!canTransition(header.status, to)) {
     return failWith(
-      'PURCHASING.INVALID_STATE',
+      `${codePrefix}.INVALID_STATE`,
       `A ${entity} in ${header.status} cannot become ${to}`,
       { from: header.status, to },
     );

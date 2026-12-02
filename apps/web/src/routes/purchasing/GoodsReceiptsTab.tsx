@@ -2,11 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GoodsReceiptView, PurchaseOrderView } from '@wistally/contracts';
 import { useState } from 'react';
 
+import { DocumentStatusBadge } from '../../components/DocumentStatusBadge';
 import { Spinner } from '../../components/Spinner';
 import { ApiError, apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDateTime, formatMoney, trimZeros } from '../../lib/format';
-import { DocumentStatusBadge } from './DocumentStatusBadge';
 import { GoodsReceiptForm } from './GoodsReceiptForm';
 
 type ReceiptAction = 'submit' | 'approve' | 'post' | 'cancel' | 'reverse';

@@ -1,6 +1,6 @@
 import type { Tx } from '@wistally/kernel';
 
-import type { DocumentStatus } from '../model/document-status.js';
+import type { DocumentStatus } from '../../platform/model/document-status.js';
 import type { PurchaseReturn, PurchaseReturnLineProps } from '../model/purchase-return.js';
 
 export interface PurchaseReturnLineRow {

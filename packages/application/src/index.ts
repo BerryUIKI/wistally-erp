@@ -23,3 +23,5 @@ export * from './purchasing/invoices.js';
 export * from './purchasing/orders.js';
 export * from './purchasing/receipts.js';
 export * from './purchasing/returns.js';
+export * from './sales/deliveries.js';
+export * from './sales/orders.js';

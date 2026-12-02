@@ -606,5 +606,7 @@ Recording weak points honestly prevents them from later appearing as "surprises"
 | Over-receipt tolerance | Fixed at zero: a receipt beyond the ordered quantity is rejected. The invariant in [02 §4.5](02-domain-model.md#45-purchasing) calls for a configurable tolerance | A company setting, added when returns land |
 | Freight and duty allocation into inventory cost | Not supported: a receipt books the item price only, and an invoice's difference goes to the price-variance line | Phase two: a cost allocation document |
 | Partial invoicing of split receipts | Supported, but variance logic is simple | Iterate based on actual customer use |
+| Sales price list | Not modelled: every sales order line carries a hand-entered price, and a party's payment terms are recorded but no default price is derived from them | A price list once customers ask for per-customer pricing |
+| Credit check basis | Exposure is the sum of receivable open items, which sales invoices open. Until those exist the check sees zero for every customer, so what it gates today is the order amount alone | Sales invoices in the next slice give the check real receivables to read |
 | Close performance on large periods | Not yet measured | Load test in M4; batch the closing entry if needed |
 | Report freshness | Computed live from journal entries; no materialization | Acceptable at single-month volumes; add materialized views past the threshold |

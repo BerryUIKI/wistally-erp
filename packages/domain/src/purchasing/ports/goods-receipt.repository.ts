@@ -1,6 +1,6 @@
 import type { Tx } from '@wistally/kernel';
 
-import type { DocumentStatus } from '../model/document-status.js';
+import type { DocumentStatus } from '../../platform/model/document-status.js';
 import type { GoodsReceipt, GoodsReceiptLineProps } from '../model/goods-receipt.js';
 
 export interface GoodsReceiptLineRow {
