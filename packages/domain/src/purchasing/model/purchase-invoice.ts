@@ -50,6 +50,8 @@ export interface PurchaseInvoiceProps {
   readonly lines: readonly PurchaseInvoiceLineProps[];
   readonly postedAt: Date | null;
   readonly postedBy: string | null;
+  /** Set on the document that reverses another one; null on originals. */
+  readonly reversalOfId: string | null;
   readonly createdAt: Date;
   readonly createdBy: string;
   readonly updatedAt: Date;
@@ -81,6 +83,16 @@ export interface CreatePurchaseInvoiceInput {
 }
 
 interface InvoiceInput {
+  readonly actorId: string;
+  readonly now: Date;
+}
+
+export interface CreatePurchaseInvoiceReversalInput {
+  readonly id: string;
+  readonly docNo: string;
+  readonly invoiceDate: string;
+  readonly note: string | null;
+  readonly lineIds: readonly string[];
   readonly actorId: string;
   readonly now: Date;
 }
@@ -243,6 +255,74 @@ export class PurchaseInvoice {
         lines,
         postedAt: null,
         postedBy: null,
+        reversalOfId: null,
+        createdAt: input.now,
+        createdBy: input.actorId,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: 1,
+      }),
+    );
+  }
+
+  /**
+   * Opens the document that reverses `original`.
+   *
+   * Posting it reverses the original's journal entry, removes the open item it
+   * opened and gives the invoiced quantities back to the receipt.
+   */
+  static createReversal(
+    original: PurchaseInvoice,
+    input: CreatePurchaseInvoiceReversalInput,
+  ): Result<PurchaseInvoice> {
+    const props = original.snapshot;
+    if (props.status !== 'posted') {
+      return failWith('PURCHASING.INVOICE_NOT_POSTED', 'Only a posted invoice can be reversed', {
+        status: props.status,
+      });
+    }
+    if (props.reversalOfId !== null) {
+      return failWith('PURCHASING.REVERSAL_OF_REVERSAL', 'A reversing invoice cannot be reversed');
+    }
+    if (!isBusinessDate(input.invoiceDate)) {
+      return failWith('PURCHASING.INVALID_INVOICE_DATE', 'Use a real YYYY-MM-DD invoice date', {
+        invoiceDate: input.invoiceDate,
+      });
+    }
+    const note = input.note?.trim() || null;
+    if (note !== null && note.length > NOTE_MAX_LENGTH) {
+      return failWith('PURCHASING.INVALID_NOTE', 'A note is at most 200 characters');
+    }
+    if (input.lineIds.length !== props.lines.length) {
+      return failWith('PURCHASING.INVALID_LINE_COUNT', 'Every original line needs a reversal line');
+    }
+
+    const lines: PurchaseInvoiceLineProps[] = props.lines.map((line, index) => ({
+      ...line,
+      id: input.lineIds[index] as string,
+      purchaseInvoiceId: input.id,
+    }));
+
+    return ok(
+      new PurchaseInvoice({
+        id: input.id,
+        companyId: props.companyId,
+        docNo: input.docNo,
+        goodsReceiptId: props.goodsReceiptId,
+        purchaseOrderId: props.purchaseOrderId,
+        supplierPartyId: props.supplierPartyId,
+        invoiceDate: input.invoiceDate,
+        dueDate: props.dueDate,
+        status: 'draft',
+        currency: props.currency,
+        netAmount: props.netAmount,
+        taxAmount: props.taxAmount,
+        grossAmount: props.grossAmount,
+        note,
+        lines,
+        postedAt: null,
+        postedBy: null,
+        reversalOfId: props.id,
         createdAt: input.now,
         createdBy: input.actorId,
         updatedAt: input.now,
@@ -288,6 +368,11 @@ export class PurchaseInvoice {
       tax = tax.add(line.accruedTaxAmount);
     }
     return { net, tax };
+  }
+
+  /** Marks the original reversed once its reversal has posted. */
+  markReversed(input: InvoiceInput): Result<PurchaseInvoice> {
+    return this.moveTo('reversed', input);
   }
 
   private moveTo(to: DocumentStatus, input: InvoiceInput): Result<PurchaseInvoice> {

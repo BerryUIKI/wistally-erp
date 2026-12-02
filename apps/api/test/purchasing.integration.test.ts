@@ -7,6 +7,7 @@ import {
   CreateGoodsReceiptUseCase,
   CreatePurchaseOrderUseCase,
   GetPurchaseOrderUseCase,
+  JournalReverser,
   MappingAccountResolver,
   PostGoodsReceiptUseCase,
   PostingService,
@@ -126,12 +127,15 @@ describeIfDatabase('purchasing: orders and goods receipts', () => {
     );
     submitReceipt = new SubmitGoodsReceiptUseCase(unitOfWork, receipts, audit, clock, ids);
     approveReceipt = new ApproveGoodsReceiptUseCase(unitOfWork, receipts, audit, clock, ids);
+    const reverser = new JournalReverser(journals, periods, sequences, ledger, audit, ids);
     postReceipt = new PostGoodsReceiptUseCase(
       unitOfWork,
       receipts,
       orders,
       inventory,
       posting,
+      reverser,
+      companies,
       audit,
       clock,
       ids,

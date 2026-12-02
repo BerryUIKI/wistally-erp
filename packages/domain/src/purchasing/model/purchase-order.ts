@@ -374,6 +374,53 @@ export class PurchaseOrder {
     );
   }
 
+  /**
+   * Takes received quantities back off the lines when a receipt is reversed.
+   *
+   * No status gate: a receipt can be reversed whatever the order is doing, and
+   * the only rule is that the received quantity never goes negative.
+   */
+  releaseReceipt(
+    receipts: readonly ReceivedQuantity[],
+    input: { readonly actorId: string; readonly now: Date },
+  ): Result<PurchaseOrder> {
+    const byLine = new Map<string, Quantity>();
+    for (const receipt of receipts) {
+      byLine.set(
+        receipt.lineId,
+        (byLine.get(receipt.lineId) ?? Quantity.zero()).add(receipt.quantity),
+      );
+    }
+
+    const lines: PurchaseOrderLineProps[] = [];
+    for (const line of this.props.lines) {
+      const released = byLine.get(line.id);
+      if (released === undefined) {
+        lines.push(line);
+        continue;
+      }
+      const received = line.receivedQuantity.sub(released);
+      if (received.isNegative()) {
+        return failWith(
+          'PURCHASING.RECEIVED_BELOW_ZERO',
+          'A reversal cannot release more than was received',
+          { lineId: line.id, alreadyReceived: line.receivedQuantity.toStorageString() },
+        );
+      }
+      lines.push({ ...line, receivedQuantity: received });
+    }
+
+    return ok(
+      new PurchaseOrder({
+        ...this.props,
+        lines,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
+  }
+
   lineById(lineId: string): PurchaseOrderLineProps | null {
     return this.props.lines.find((line) => line.id === lineId) ?? null;
   }

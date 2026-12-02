@@ -9,7 +9,7 @@ import { formatDateTime, formatMoney, trimZeros } from '../../lib/format';
 import { DocumentStatusBadge } from './DocumentStatusBadge';
 import { GoodsReceiptForm } from './GoodsReceiptForm';
 
-type ReceiptAction = 'submit' | 'approve' | 'post' | 'cancel';
+type ReceiptAction = 'submit' | 'approve' | 'post' | 'cancel' | 'reverse';
 
 export function GoodsReceiptsTab() {
   const { can } = useAuth();
@@ -176,8 +176,12 @@ function GoodsReceiptDetail({
       );
       onChanged(
         action === 'post'
-          ? `${updated.docNo} posted: stock received and the accrual booked.`
-          : `${updated.docNo} is now ${updated.status}.`,
+          ? updated.reversalOfDocNo
+            ? `${updated.docNo} posted: stock issued back at the original cost and the accrual reversed.`
+            : `${updated.docNo} posted: stock received and the accrual booked.`
+          : action === 'reverse'
+            ? `Reversal ${updated.docNo} created; submit, approve and post it to finish.`
+            : `${updated.docNo} is now ${updated.status}.`,
       );
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Failed to change the receipt');
@@ -197,6 +201,7 @@ function GoodsReceiptDetail({
           <p className="mt-0.5 text-xs text-slate-500">
             {receipt.purchaseOrderDocNo} · {receipt.supplierName} → {receipt.warehouseCode} ·{' '}
             {receipt.receiptDate}
+            {receipt.reversalOfDocNo ? ` · reversal of ${receipt.reversalOfDocNo}` : ''}
             {receipt.postedAt ? ` · posted ${formatDateTime(receipt.postedAt)}` : ''}
           </p>
         </div>
@@ -229,6 +234,16 @@ function GoodsReceiptDetail({
               className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
             >
               {busy === 'post' ? 'Posting…' : 'Post'}
+            </button>
+          ) : null}
+          {receipt.status === 'posted' && canPost ? (
+            <button
+              type="button"
+              onClick={() => void act('reverse')}
+              disabled={busy !== null}
+              className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+            >
+              {busy === 'reverse' ? 'Opening…' : 'Reverse'}
             </button>
           ) : null}
           {(receipt.status === 'draft' ||

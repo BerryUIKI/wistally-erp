@@ -11,6 +11,7 @@ import { GoodsReceipt as GoodsReceiptModel } from '@wistally/domain';
 import type { Tx } from '@wistally/kernel';
 import { Money, Quantity } from '@wistally/kernel';
 import { type SQL, and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 
 import type { Database } from '../client.js';
 import { items, uoms } from '../schema/catalog.js';
@@ -73,6 +74,7 @@ function toReceipt(row: ReceiptRow, lines: readonly GoodsReceiptLineProps[]): Go
     lines,
     postedAt: row.postedAt,
     postedBy: row.postedBy,
+    reversalOfId: row.reversalOfId,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     updatedAt: row.updatedAt,
@@ -175,6 +177,7 @@ async function loadReceipts(
   conditions: readonly SQL[],
   limit: number,
 ): Promise<GoodsReceiptListRow[]> {
+  const originals = alias(goodsReceipts, 'reversed_receipt');
   const headers = await db
     .select({
       receipt: goodsReceipts,
@@ -183,11 +186,13 @@ async function loadReceipts(
       warehouseCode: warehouses.code,
       warehouseName: warehouses.name,
       orderDocNo: purchaseOrders.docNo,
+      reversalOfDocNo: originals.docNo,
     })
     .from(goodsReceipts)
     .innerJoin(parties, eq(parties.id, goodsReceipts.supplierPartyId))
     .innerJoin(warehouses, eq(warehouses.id, goodsReceipts.warehouseId))
     .innerJoin(purchaseOrders, eq(purchaseOrders.id, goodsReceipts.purchaseOrderId))
+    .leftJoin(originals, eq(originals.id, goodsReceipts.reversalOfId))
     .where(and(...conditions))
     .orderBy(desc(goodsReceipts.receiptDate), desc(goodsReceipts.createdAt), desc(goodsReceipts.id))
     .limit(limit);
@@ -212,6 +217,7 @@ async function loadReceipts(
       warehouseCode: header.warehouseCode,
       warehouseName: header.warehouseName,
       orderDocNo: header.orderDocNo,
+      reversalOfDocNo: header.reversalOfDocNo,
       lines: lineRows,
     };
   });
@@ -237,6 +243,7 @@ export class DrizzleGoodsReceiptRepository implements GoodsReceiptRepository {
       note: props.note,
       postedAt: props.postedAt,
       postedBy: props.postedBy,
+      reversalOfId: props.reversalOfId,
       createdAt: props.createdAt,
       createdBy: props.createdBy,
       updatedAt: props.updatedAt,

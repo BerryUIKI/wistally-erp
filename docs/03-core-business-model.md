@@ -602,7 +602,6 @@ Recording weak points honestly prevents them from later appearing as "surprises"
 | FX gain/loss on cross-currency settlement | Not supported in the MVP | Phase two |
 | Invoicing without a receipt (direct mode) | Not supported: an invoice must draw on a posted goods receipt, so rule 3 of [§5.3](#53-posting-rules) is unused | Add when suppliers invoice before delivery |
 | Over-receipt tolerance | Fixed at zero: a receipt beyond the ordered quantity is rejected. The invariant in [02 §4.5](02-domain-model.md#45-purchasing) calls for a configurable tolerance | A company setting, added when returns land |
-| Reversing a posted goods receipt | Not built yet. The shared state machine has `reversed`, but no action reaches it, so a posted receipt cannot be corrected | Slice two, together with purchase invoices and their reversal |
 | Freight and duty allocation into inventory cost | Not supported: a receipt books the item price only, and an invoice's difference goes to the price-variance line | Phase two: a cost allocation document |
 | Partial invoicing of split receipts | Supported, but variance logic is simple | Iterate based on actual customer use |
 | Close performance on large periods | Not yet measured | Load test in M4; batch the closing entry if needed |

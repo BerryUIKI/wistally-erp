@@ -46,6 +46,8 @@ export interface GoodsReceiptProps {
   readonly lines: readonly GoodsReceiptLineProps[];
   readonly postedAt: Date | null;
   readonly postedBy: string | null;
+  /** Set on the document that reverses another one; null on originals. */
+  readonly reversalOfId: string | null;
   readonly createdAt: Date;
   readonly createdBy: string;
   readonly updatedAt: Date;
@@ -73,6 +75,16 @@ export interface CreateGoodsReceiptInput {
 }
 
 interface ReceiptInput {
+  readonly actorId: string;
+  readonly now: Date;
+}
+
+export interface CreateGoodsReceiptReversalInput {
+  readonly id: string;
+  readonly docNo: string;
+  readonly receiptDate: string;
+  readonly note: string | null;
+  readonly lineIds: readonly string[];
   readonly actorId: string;
   readonly now: Date;
 }
@@ -205,6 +217,76 @@ export class GoodsReceipt {
         lines,
         postedAt: null,
         postedBy: null,
+        reversalOfId: null,
+        createdAt: input.now,
+        createdBy: input.actorId,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: 1,
+      }),
+    );
+  }
+
+  /**
+   * Opens the document that reverses `original`.
+   *
+   * The reversal copies the original's lines and quantities: posting it issues
+   * those quantities back out at the original cost and reverses the journal
+   * entry. It runs the ordinary state machine, so it is approved before it can
+   * post, and a document can be reversed only once.
+   */
+  static createReversal(
+    original: GoodsReceipt,
+    input: CreateGoodsReceiptReversalInput,
+  ): Result<GoodsReceipt> {
+    const props = original.snapshot;
+    if (props.status !== 'posted') {
+      return failWith('PURCHASING.RECEIPT_NOT_POSTED', 'Only a posted receipt can be reversed', {
+        status: props.status,
+      });
+    }
+    if (props.reversalOfId !== null) {
+      return failWith('PURCHASING.REVERSAL_OF_REVERSAL', 'A reversing receipt cannot be reversed');
+    }
+    if (!isBusinessDate(input.receiptDate)) {
+      return failWith('PURCHASING.INVALID_RECEIPT_DATE', 'Use a real YYYY-MM-DD receipt date', {
+        receiptDate: input.receiptDate,
+      });
+    }
+    const note = input.note?.trim() || null;
+    if (note !== null && note.length > NOTE_MAX_LENGTH) {
+      return failWith('PURCHASING.INVALID_NOTE', 'A note is at most 200 characters');
+    }
+    if (input.lineIds.length !== props.lines.length) {
+      return failWith('PURCHASING.INVALID_LINE_COUNT', 'Every original line needs a reversal line');
+    }
+
+    const lines: GoodsReceiptLineProps[] = props.lines.map((line, index) => ({
+      ...line,
+      id: input.lineIds[index] as string,
+      goodsReceiptId: input.id,
+      invoicedQuantity: Quantity.zero(),
+    }));
+
+    return ok(
+      new GoodsReceipt({
+        id: input.id,
+        companyId: props.companyId,
+        docNo: input.docNo,
+        purchaseOrderId: props.purchaseOrderId,
+        supplierPartyId: props.supplierPartyId,
+        warehouseId: props.warehouseId,
+        receiptDate: input.receiptDate,
+        status: 'draft',
+        currency: props.currency,
+        netAmount: props.netAmount,
+        taxAmount: props.taxAmount,
+        grossAmount: props.grossAmount,
+        note,
+        lines,
+        postedAt: null,
+        postedBy: null,
+        reversalOfId: props.id,
         createdAt: input.now,
         createdBy: input.actorId,
         updatedAt: input.now,
@@ -315,6 +397,56 @@ export class GoodsReceipt {
   outstandingToInvoice(line: GoodsReceiptLineProps): Quantity {
     const remaining = line.quantity.sub(line.invoicedQuantity);
     return remaining.isNegative() ? Quantity.zero() : remaining;
+  }
+
+  /** Marks the original reversed once its reversal has posted. */
+  markReversed(input: ReceiptInput): Result<GoodsReceipt> {
+    return this.moveTo('reversed', input);
+  }
+
+  /**
+   * Takes invoiced quantities back off the lines when an invoice is reversed,
+   * so the same goods can be invoiced again.
+   */
+  releaseInvoice(
+    invoices: readonly { readonly lineId: string; readonly quantity: Quantity }[],
+    input: { readonly actorId: string; readonly now: Date },
+  ): Result<GoodsReceipt> {
+    const byLine = new Map<string, Quantity>();
+    for (const invoice of invoices) {
+      byLine.set(
+        invoice.lineId,
+        (byLine.get(invoice.lineId) ?? Quantity.zero()).add(invoice.quantity),
+      );
+    }
+
+    const lines: GoodsReceiptLineProps[] = [];
+    for (const line of this.props.lines) {
+      const taken = byLine.get(line.id);
+      if (taken === undefined) {
+        lines.push(line);
+        continue;
+      }
+      const invoiced = line.invoicedQuantity.sub(taken);
+      if (invoiced.isNegative()) {
+        return failWith(
+          'PURCHASING.INVOICED_BELOW_ZERO',
+          'An invoice cannot release more than it invoiced',
+          { lineId: line.id, alreadyInvoiced: line.invoicedQuantity.toStorageString() },
+        );
+      }
+      lines.push({ ...line, invoicedQuantity: invoiced });
+    }
+
+    return ok(
+      new GoodsReceipt({
+        ...this.props,
+        lines,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
   }
 
   private moveTo(to: DocumentStatus, input: ReceiptInput): Result<GoodsReceipt> {

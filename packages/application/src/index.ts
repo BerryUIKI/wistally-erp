@@ -3,6 +3,7 @@ export * from './accounting/journals.js';
 export * from './accounting/mappings.js';
 export * from './accounting/posting.js';
 export * from './accounting/reports.js';
+export * from './accounting/reversal-service.js';
 export * from './arap/open-items.js';
 export * from './catalog/categories.js';
 export * from './catalog/items.js';
