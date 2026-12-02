@@ -435,14 +435,15 @@ export class GoodsReceipt {
         continue;
       }
       const returned = line.returnedQuantity.add(extra);
-      if (returned.compare(this.outstandingToReturn(line)) > 0) {
+      const returnable = this.outstandingToReturn(line);
+      if (extra.compare(returnable) > 0) {
         return failWith(
           'PURCHASING.OVER_RETURN',
           'Returned quantity cannot exceed what is neither invoiced nor already returned',
           {
             lineId: line.id,
             itemId: line.itemId,
-            returnable: this.outstandingToReturn(line).toStorageString(),
+            returnable: returnable.toStorageString(),
             requested: extra.toStorageString(),
           },
         );

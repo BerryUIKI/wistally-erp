@@ -31,6 +31,8 @@ export interface DeliveryLineProps {
   readonly costAmount: Money | null;
   /** How much of this line has already been invoiced. Materialized for checks. */
   readonly invoicedQuantity: Quantity;
+  /** How much of this line has already been returned. Materialized for checks. */
+  readonly returnedQuantity: Quantity;
 }
 
 export interface DeliveryProps {
@@ -89,6 +91,16 @@ export interface DeliveryCost {
 export interface InvoicedQuantity {
   readonly lineId: string;
   readonly quantity: Quantity;
+}
+
+export interface CreateDeliveryReversalInput {
+  readonly id: string;
+  readonly docNo: string;
+  readonly deliveryDate: string;
+  readonly note: string | null;
+  readonly lineIds: readonly string[];
+  readonly actorId: string;
+  readonly now: Date;
 }
 
 interface DeliveryInput {
@@ -195,6 +207,7 @@ export class Delivery {
         unitCost: null,
         costAmount: null,
         invoicedQuantity: Quantity.zero(),
+        returnedQuantity: Quantity.zero(),
       });
     }
 
@@ -227,6 +240,76 @@ export class Delivery {
         postedAt: null,
         postedBy: null,
         reversalOfId: null,
+        createdAt: input.now,
+        createdBy: input.actorId,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: 1,
+      }),
+    );
+  }
+
+  /**
+   * Opens the document that reverses `original`.
+   *
+   * The reversal copies the original's lines and quantities: posting it puts
+   * those quantities back into stock at the original cost and reverses the
+   * cost-of-sales entry. It runs the ordinary state machine, so it is approved
+   * before it can post, and a delivery can be reversed only once.
+   */
+  static createReversal(original: Delivery, input: CreateDeliveryReversalInput): Result<Delivery> {
+    const props = original.snapshot;
+    if (props.status !== 'posted') {
+      return failWith('SALES.DELIVERY_NOT_POSTED', 'Only a posted delivery can be reversed', {
+        status: props.status,
+      });
+    }
+    if (props.reversalOfId !== null) {
+      return failWith('SALES.REVERSAL_OF_REVERSAL', 'A reversing delivery cannot be reversed');
+    }
+    if (!isBusinessDate(input.deliveryDate)) {
+      return failWith('SALES.INVALID_DELIVERY_DATE', 'Use a real YYYY-MM-DD delivery date', {
+        deliveryDate: input.deliveryDate,
+      });
+    }
+    const note = input.note?.trim() || null;
+    if (note !== null && note.length > NOTE_MAX_LENGTH) {
+      return failWith('SALES.INVALID_NOTE', 'A note is at most 200 characters');
+    }
+    if (input.lineIds.length !== props.lines.length) {
+      return failWith('SALES.INVALID_LINE_COUNT', 'Every original line needs a reversal line');
+    }
+
+    const lines: DeliveryLineProps[] = props.lines.map((line, index) => ({
+      ...line,
+      id: input.lineIds[index] as string,
+      deliveryId: input.id,
+      unitCost: null,
+      costAmount: null,
+      invoicedQuantity: Quantity.zero(),
+      returnedQuantity: Quantity.zero(),
+    }));
+
+    return ok(
+      new Delivery({
+        id: input.id,
+        companyId: props.companyId,
+        docNo: input.docNo,
+        salesOrderId: props.salesOrderId,
+        customerPartyId: props.customerPartyId,
+        warehouseId: props.warehouseId,
+        deliveryDate: input.deliveryDate,
+        status: 'draft',
+        currency: props.currency,
+        netAmount: props.netAmount,
+        taxAmount: props.taxAmount,
+        grossAmount: props.grossAmount,
+        costAmount: null,
+        note,
+        lines,
+        postedAt: null,
+        postedBy: null,
+        reversalOfId: props.id,
         createdAt: input.now,
         createdBy: input.actorId,
         updatedAt: input.now,
@@ -375,6 +458,121 @@ export class Delivery {
   outstandingToInvoice(line: DeliveryLineProps): Quantity {
     const remaining = line.quantity.sub(line.invoicedQuantity);
     return remaining.isNegative() ? Quantity.zero() : remaining;
+  }
+
+  /**
+   * Adds returned quantities to the lines when a customer sends goods back.
+   *
+   * A return draws on what was invoiced and not already returned: rule 6
+   * reverses revenue the invoice recognized, so an uninvoiced delivery is
+   * corrected by reversing the delivery as a whole instead. The caller holds
+   * the delivery row lock for the whole posting.
+   */
+  recordReturn(returns: readonly InvoicedQuantity[], input: DeliveryInput): Result<Delivery> {
+    if (this.props.status !== 'posted') {
+      return failWith('SALES.DELIVERY_NOT_POSTED', 'Only a posted delivery can be returned', {
+        status: this.props.status,
+      });
+    }
+
+    const byLine = new Map<string, Quantity>();
+    for (const entry of returns) {
+      if (entry.quantity.isZero() || entry.quantity.isNegative()) {
+        return failWith('SALES.INVALID_QUANTITY', 'A returned quantity must be positive');
+      }
+      if (!this.props.lines.some((line) => line.id === entry.lineId)) {
+        return failWith('SALES.DELIVERY_LINE_NOT_FOUND', 'That line is not on this delivery', {
+          lineId: entry.lineId,
+        });
+      }
+      byLine.set(entry.lineId, (byLine.get(entry.lineId) ?? Quantity.zero()).add(entry.quantity));
+    }
+
+    const lines: DeliveryLineProps[] = [];
+    for (const line of this.props.lines) {
+      const extra = byLine.get(line.id);
+      if (extra === undefined) {
+        lines.push(line);
+        continue;
+      }
+      const returnable = this.outstandingToReturn(line);
+      if (extra.compare(returnable) > 0) {
+        return failWith(
+          'SALES.OVER_RETURN',
+          'Returned quantity cannot exceed what is invoiced and not already returned',
+          {
+            lineId: line.id,
+            itemId: line.itemId,
+            returnable: returnable.toStorageString(),
+            requested: extra.toStorageString(),
+          },
+        );
+      }
+      lines.push({ ...line, returnedQuantity: line.returnedQuantity.add(extra) });
+    }
+
+    return ok(
+      new Delivery({
+        ...this.props,
+        lines,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
+  }
+
+  /** Invoiced minus already returned. Never negative. */
+  outstandingToReturn(line: DeliveryLineProps): Quantity {
+    const remaining = line.invoicedQuantity.sub(line.returnedQuantity);
+    return remaining.isNegative() ? Quantity.zero() : remaining;
+  }
+
+  /**
+   * Takes invoiced quantities back off the lines when an invoice is reversed,
+   * so the same goods can be invoiced again.
+   */
+  releaseInvoice(invoices: readonly InvoicedQuantity[], input: DeliveryInput): Result<Delivery> {
+    const byLine = new Map<string, Quantity>();
+    for (const invoice of invoices) {
+      if (!this.props.lines.some((line) => line.id === invoice.lineId)) {
+        return failWith('SALES.DELIVERY_LINE_NOT_FOUND', 'That line is not on this delivery', {
+          lineId: invoice.lineId,
+        });
+      }
+      byLine.set(
+        invoice.lineId,
+        (byLine.get(invoice.lineId) ?? Quantity.zero()).add(invoice.quantity),
+      );
+    }
+
+    const lines: DeliveryLineProps[] = [];
+    for (const line of this.props.lines) {
+      const taken = byLine.get(line.id);
+      if (taken === undefined) {
+        lines.push(line);
+        continue;
+      }
+      const invoiced = line.invoicedQuantity.sub(taken);
+      if (invoiced.isNegative()) {
+        return failWith(
+          'SALES.INVOICED_BELOW_ZERO',
+          'An invoice cannot release more than it invoiced',
+          { lineId: line.id, alreadyInvoiced: line.invoicedQuantity.toStorageString() },
+        );
+      }
+      lines.push({ ...line, invoicedQuantity: invoiced });
+    }
+
+    return ok(
+      new Delivery({
+        ...this.props,
+        lines,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
   }
 
   lineById(lineId: string): DeliveryLineProps | null {

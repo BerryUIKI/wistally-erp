@@ -4,11 +4,13 @@ import { useAuth } from '../../lib/auth';
 import { DeliveriesTab } from './DeliveriesTab';
 import { SalesInvoicesTab } from './SalesInvoicesTab';
 import { SalesOrdersTab } from './SalesOrdersTab';
+import { SalesReturnsTab } from './SalesReturnsTab';
 
 const TABS = [
   { id: 'orders', label: 'Sales orders', permission: 'sales.order.view' },
   { id: 'deliveries', label: 'Deliveries', permission: 'sales.delivery.view' },
   { id: 'invoices', label: 'Invoices', permission: 'sales.invoice.view' },
+  { id: 'returns', label: 'Returns', permission: 'sales.return.view' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -50,6 +52,7 @@ export function SalesPage() {
       {current === 'orders' ? <SalesOrdersTab /> : null}
       {current === 'deliveries' ? <DeliveriesTab /> : null}
       {current === 'invoices' ? <SalesInvoicesTab /> : null}
+      {current === 'returns' ? <SalesReturnsTab /> : null}
     </div>
   );
 }

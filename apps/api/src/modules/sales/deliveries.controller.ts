@@ -6,9 +6,14 @@ import {
   GetDeliveryUseCase,
   ListDeliveriesUseCase,
   PostDeliveryUseCase,
+  ReverseDeliveryUseCase,
   SubmitDeliveryUseCase,
 } from '@wistally/application';
-import { createDeliveryRequestSchema, listDeliveriesQuerySchema } from '@wistally/contracts';
+import {
+  createDeliveryRequestSchema,
+  listDeliveriesQuerySchema,
+  reverseDocumentRequestSchema,
+} from '@wistally/contracts';
 import { z } from 'zod';
 
 import { RequirePermissions } from '../../common/decorators.js';
@@ -32,6 +37,8 @@ export class DeliveriesController {
     private readonly approveUseCase: ApproveDeliveryUseCase,
     @Inject(PostDeliveryUseCase)
     private readonly postUseCase: PostDeliveryUseCase,
+    @Inject(ReverseDeliveryUseCase)
+    private readonly reverseUseCase: ReverseDeliveryUseCase,
     @Inject(CancelDeliveryUseCase)
     private readonly cancelUseCase: CancelDeliveryUseCase,
   ) {}
@@ -115,6 +122,25 @@ export class DeliveriesController {
       id: idSchema.parse(rawId),
       actorId: user.id,
       ip: request.ip,
+    });
+    if (!result.ok) {
+      throw result.error;
+    }
+    return { data: result.value, meta: { traceId: request.id } };
+  }
+
+  @Post(':id/reverse')
+  @RequirePermissions('sales.delivery.post')
+  async reverse(@Param('id') rawId: string, @Body() body: unknown, @Req() request: AuthedRequest) {
+    const input = reverseDocumentRequestSchema.parse(body ?? {});
+    const user = requireUser(request);
+    const result = await this.reverseUseCase.execute({
+      companyId: user.companyId,
+      id: idSchema.parse(rawId),
+      actorId: user.id,
+      ip: request.ip,
+      reason: input.reason,
+      date: input.date,
     });
     if (!result.ok) {
       throw result.error;

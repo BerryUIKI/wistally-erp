@@ -11,6 +11,7 @@ import { Delivery as DeliveryModel } from '@wistally/domain';
 import type { Tx } from '@wistally/kernel';
 import { Money, Quantity } from '@wistally/kernel';
 import { type SQL, and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 
 import type { Database } from '../client.js';
 import { items, uoms } from '../schema/catalog.js';
@@ -45,6 +46,7 @@ function toLineProps(row: LineRow, currency: string): DeliveryLineProps {
     unitCost: row.unitCost === null ? null : Money.fromString(row.unitCost, currency),
     costAmount: row.costAmount === null ? null : Money.fromString(row.costAmount, currency),
     invoicedQuantity: Quantity.fromString(row.invoicedQty),
+    returnedQuantity: Quantity.fromString(row.returnedQty),
   };
 }
 
@@ -103,6 +105,7 @@ function lineValues(delivery: Delivery) {
     unitCost: line.unitCost?.toStorageString() ?? null,
     costAmount: line.costAmount?.toStorageString() ?? null,
     invoicedQty: line.invoicedQuantity.toStorageString(),
+    returnedQty: line.returnedQuantity.toStorageString(),
   }));
 }
 
@@ -149,6 +152,7 @@ async function labeledLines(
       unitCost: deliveryLines.unitCost,
       costAmount: deliveryLines.costAmount,
       invoicedQty: deliveryLines.invoicedQty,
+      returnedQty: deliveryLines.returnedQty,
       itemSku: items.sku,
       itemName: items.name,
       baseUomCode: uoms.code,
@@ -184,6 +188,7 @@ async function loadDeliveries(
   conditions: readonly SQL[],
   limit: number,
 ): Promise<DeliveryListRow[]> {
+  const originals = alias(deliveries, 'reversed_delivery');
   const headers = await db
     .select({
       delivery: deliveries,
@@ -192,11 +197,13 @@ async function loadDeliveries(
       customerName: parties.name,
       warehouseCode: warehouses.code,
       warehouseName: warehouses.name,
+      reversalOfDocNo: originals.docNo,
     })
     .from(deliveries)
     .innerJoin(salesOrders, eq(salesOrders.id, deliveries.salesOrderId))
     .innerJoin(parties, eq(parties.id, deliveries.customerPartyId))
     .innerJoin(warehouses, eq(warehouses.id, deliveries.warehouseId))
+    .leftJoin(originals, eq(originals.id, deliveries.reversalOfId))
     .where(and(...conditions))
     .orderBy(desc(deliveries.deliveryDate), desc(deliveries.createdAt), desc(deliveries.id))
     .limit(limit);
@@ -221,6 +228,7 @@ async function loadDeliveries(
       customerName: header.customerName,
       warehouseCode: header.warehouseCode,
       warehouseName: header.warehouseName,
+      reversalOfDocNo: header.reversalOfDocNo,
       lines: lineRows,
     };
   });
@@ -245,6 +253,7 @@ export class DrizzleDeliveryRepository implements DeliveryRepository {
       warehouseId: props.warehouseId,
       deliveryDate: props.deliveryDate,
       currency: props.currency,
+      reversalOfId: props.reversalOfId,
       ...headerValues(delivery),
       createdAt: props.createdAt,
       createdBy: props.createdBy,
@@ -275,6 +284,7 @@ export class DrizzleDeliveryRepository implements DeliveryRepository {
           unitCost: line.unitCost?.toStorageString() ?? null,
           costAmount: line.costAmount?.toStorageString() ?? null,
           invoicedQty: line.invoicedQuantity.toStorageString(),
+          returnedQty: line.returnedQuantity.toStorageString(),
         })
         .where(eq(deliveryLines.id, line.id));
     }

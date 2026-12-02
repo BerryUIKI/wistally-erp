@@ -9,7 +9,7 @@ import { useAuth } from '../../lib/auth';
 import { formatMoney, trimZeros } from '../../lib/format';
 import { DeliveryForm } from './DeliveryForm';
 
-type DeliveryAction = 'submit' | 'approve' | 'post' | 'cancel';
+type DeliveryAction = 'submit' | 'approve' | 'post' | 'cancel' | 'reverse';
 
 export function DeliveriesTab() {
   const { can } = useAuth();
@@ -173,8 +173,12 @@ function DeliveryDetail({
       });
       onChanged(
         action === 'post'
-          ? `${updated.docNo} posted: stock issued at the moving average and the cost of sales booked.`
-          : `${updated.docNo} is now ${updated.status}.`,
+          ? updated.reversalOfDocNo
+            ? `${updated.docNo} posted as the reversal of ${updated.reversalOfDocNo}: stock came back at the original cost and the entry was reversed.`
+            : `${updated.docNo} posted: stock issued at the moving average and the cost of sales booked.`
+          : action === 'reverse'
+            ? `${updated.docNo} opened: submit, approve and post it to put the stock back and reverse the entry.`
+            : `${updated.docNo} is now ${updated.status}.`,
       );
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Failed to change the delivery');
@@ -192,6 +196,7 @@ function DeliveryDetail({
             <DocumentStatusBadge status={delivery.status} />
           </h2>
           <p className="mt-0.5 text-xs text-slate-500">
+            {delivery.reversalOfDocNo ? `reversal of ${delivery.reversalOfDocNo} · ` : ''}
             {delivery.orderDocNo} · {delivery.customerCode} · {delivery.customerName} ←{' '}
             {delivery.warehouseCode} · {delivery.deliveryDate}
           </p>
@@ -225,6 +230,16 @@ function DeliveryDetail({
               className="rounded-md bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-60"
             >
               {busy === 'post' ? 'Posting…' : 'Post delivery'}
+            </button>
+          ) : null}
+          {delivery.status === 'posted' && canPost ? (
+            <button
+              type="button"
+              onClick={() => void act('reverse')}
+              disabled={busy !== null}
+              className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {busy === 'reverse' ? 'Opening…' : 'Reverse'}
             </button>
           ) : null}
           {(delivery.status === 'draft' ||
@@ -268,6 +283,7 @@ function DeliveryDetail({
             <th className="px-5 py-3 text-right font-medium">Tax</th>
             <th className="px-5 py-3 text-right font-medium">Gross</th>
             <th className="px-5 py-3 text-right font-medium">Invoiced</th>
+            <th className="px-5 py-3 text-right font-medium">Returned</th>
             <th className="px-5 py-3 text-right font-medium">Unit cost</th>
             <th className="px-5 py-3 text-right font-medium">Cost</th>
           </tr>
@@ -297,6 +313,12 @@ function DeliveryDetail({
               >
                 {trimZeros(line.invoicedQuantity)}
               </td>
+              <td
+                className="px-5 py-3 text-right font-mono text-slate-600"
+                title={`still returnable: ${trimZeros(line.remainingToReturn)}`}
+              >
+                {trimZeros(line.returnedQuantity)}
+              </td>
               <td className="px-5 py-3 text-right font-mono text-slate-600">
                 {line.unitCost === null ? '—' : formatMoney(line.unitCost)}
               </td>
@@ -314,6 +336,7 @@ function DeliveryDetail({
             <td className="px-5 py-3 text-right font-mono font-semibold text-slate-900">
               {formatMoney(delivery.grossAmount)}
             </td>
+            <td className="px-5 py-3" />
             <td className="px-5 py-3" />
             <td className="px-5 py-3" />
             <td className="px-5 py-3 text-right font-mono font-semibold text-slate-900">

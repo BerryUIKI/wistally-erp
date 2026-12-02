@@ -18,6 +18,8 @@ export interface DeliveryListRow {
   readonly customerName: string;
   readonly warehouseCode: string;
   readonly warehouseName: string;
+  /** The document this one reverses, if it is a reversal. */
+  readonly reversalOfDocNo: string | null;
   readonly lines: readonly DeliveryLineRow[];
 }
 

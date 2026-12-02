@@ -8,6 +8,7 @@ import {
   CreateDeliveryUseCase,
   CreateSalesInvoiceUseCase,
   CreateSalesOrderUseCase,
+  JournalReverser,
   MappingAccountResolver,
   PostDeliveryUseCase,
   PostSalesInvoiceUseCase,
@@ -104,6 +105,7 @@ describeIfDatabase('sales: invoices and receivables', () => {
       clock,
       ids,
     );
+    const reverser = new JournalReverser(journals, periods, sequences, ledger, audit, ids);
 
     const createOrder = new CreateSalesOrderUseCase(
       unitOfWork,
@@ -145,6 +147,8 @@ describeIfDatabase('sales: invoices and receivables', () => {
       orders,
       inventory,
       posting,
+      reverser,
+      companies,
       audit,
       clock,
       ids,
@@ -167,6 +171,8 @@ describeIfDatabase('sales: invoices and receivables', () => {
       deliveries,
       openItems,
       posting,
+      reverser,
+      companies,
       audit,
       clock,
       ids,

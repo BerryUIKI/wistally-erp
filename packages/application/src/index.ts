@@ -26,3 +26,4 @@ export * from './purchasing/returns.js';
 export * from './sales/deliveries.js';
 export * from './sales/invoices.js';
 export * from './sales/orders.js';
+export * from './sales/returns.js';

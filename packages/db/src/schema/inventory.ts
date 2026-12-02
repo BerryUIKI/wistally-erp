@@ -111,7 +111,7 @@ export const stockTransactions = mysqlTable(
     check('ck_stock_transactions_type', sql`${table.movementType} in ('receipt','issue')`),
     check(
       'ck_stock_transactions_source_type',
-      sql`${table.sourceType} in ('manual','transfer','stocktake','purchase_receipt','sales_shipment')`,
+      sql`${table.sourceType} in ('manual','transfer','stocktake','purchase_receipt','sales_shipment','sales_return')`,
     ),
     check(
       'ck_stock_transactions_direction',
