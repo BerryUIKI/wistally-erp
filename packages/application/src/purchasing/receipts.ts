@@ -57,6 +57,8 @@ export function toGoodsReceiptView(row: GoodsReceiptListRow): GoodsReceiptView {
       netAmount: line.netAmount.toStorageString(),
       taxAmount: line.taxAmount.toStorageString(),
       grossAmount: line.grossAmount.toStorageString(),
+      invoicedQuantity: line.invoicedQuantity.toStorageString(),
+      remainingToInvoice: row.receipt.outstandingToInvoice(line).toStorageString(),
     })),
     postedAt: props.postedAt?.toISOString() ?? null,
     postedBy: props.postedBy,

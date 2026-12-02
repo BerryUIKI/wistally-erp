@@ -2,11 +2,13 @@ import { useState } from 'react';
 
 import { useAuth } from '../../lib/auth';
 import { GoodsReceiptsTab } from './GoodsReceiptsTab';
+import { PurchaseInvoicesTab } from './PurchaseInvoicesTab';
 import { PurchaseOrdersTab } from './PurchaseOrdersTab';
 
 const TABS = [
   { id: 'orders', label: 'Purchase orders', permission: 'purchasing.order.view' },
   { id: 'receipts', label: 'Goods receipts', permission: 'purchasing.receipt.view' },
+  { id: 'invoices', label: 'Invoices', permission: 'purchasing.invoice.view' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -47,6 +49,7 @@ export function PurchasingPage() {
 
       {current === 'orders' ? <PurchaseOrdersTab /> : null}
       {current === 'receipts' ? <GoodsReceiptsTab /> : null}
+      {current === 'invoices' ? <PurchaseInvoicesTab /> : null}
     </div>
   );
 }

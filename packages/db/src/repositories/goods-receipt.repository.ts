@@ -42,6 +42,7 @@ function toLineProps(row: LineRow, currency: string): GoodsReceiptLineProps {
     netAmount: Money.fromString(row.netAmount, currency),
     taxAmount: Money.fromString(row.taxAmount, currency),
     grossAmount: Money.fromString(row.grossAmount, currency),
+    invoicedQuantity: Quantity.fromString(row.invoicedQty),
   };
 }
 
@@ -95,6 +96,7 @@ function lineValues(receipt: GoodsReceipt) {
     netAmount: line.netAmount.toStorageString(),
     taxAmount: line.taxAmount.toStorageString(),
     grossAmount: line.grossAmount.toStorageString(),
+    invoicedQty: line.invoicedQuantity.toStorageString(),
   }));
 }
 
@@ -137,6 +139,7 @@ async function labeledLines(
       netAmount: goodsReceiptLines.netAmount,
       taxAmount: goodsReceiptLines.taxAmount,
       grossAmount: goodsReceiptLines.grossAmount,
+      invoicedQty: goodsReceiptLines.invoicedQty,
       itemSku: items.sku,
       itemName: items.name,
       baseUomCode: uoms.code,
@@ -256,6 +259,57 @@ export class DrizzleGoodsReceiptRepository implements GoodsReceiptRepository {
         ),
       );
     return result.affectedRows > 0;
+  }
+
+  async lockById(tx: Tx, companyId: string, id: string): Promise<GoodsReceipt | null> {
+    const db = asDb(tx);
+    const rows = await db
+      .select()
+      .from(goodsReceipts)
+      .where(and(eq(goodsReceipts.companyId, companyId), eq(goodsReceipts.id, id)))
+      .for('update');
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+    const lines = await db
+      .select()
+      .from(goodsReceiptLines)
+      .where(eq(goodsReceiptLines.goodsReceiptId, id))
+      .orderBy(asc(goodsReceiptLines.lineNo));
+    return toReceipt(
+      row,
+      lines.map((line) => toLineProps(line, row.currency)),
+    );
+  }
+
+  async updateInvoiced(tx: Tx, receipt: GoodsReceipt): Promise<boolean> {
+    const db = asDb(tx);
+    const props = receipt.snapshot;
+    const [result] = await db
+      .update(goodsReceipts)
+      .set({
+        updatedAt: props.updatedAt,
+        updatedBy: props.updatedBy,
+        version: props.version,
+      })
+      .where(
+        and(
+          eq(goodsReceipts.id, props.id),
+          eq(goodsReceipts.companyId, props.companyId),
+          eq(goodsReceipts.version, props.version - 1),
+        ),
+      );
+    if (result.affectedRows === 0) {
+      return false;
+    }
+    for (const line of props.lines) {
+      await db
+        .update(goodsReceiptLines)
+        .set({ invoicedQty: line.invoicedQuantity.toStorageString() })
+        .where(eq(goodsReceiptLines.id, line.id));
+    }
+    return true;
   }
 
   async findById(tx: Tx, companyId: string, id: string): Promise<GoodsReceiptListRow | null> {

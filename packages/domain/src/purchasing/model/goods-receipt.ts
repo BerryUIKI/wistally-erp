@@ -1,5 +1,5 @@
 import type { Result } from '@wistally/kernel';
-import { type Money, type Quantity, failWith, isBusinessDate, ok } from '@wistally/kernel';
+import { type Money, Quantity, failWith, isBusinessDate, ok } from '@wistally/kernel';
 
 import { lineAmounts, sumLineAmounts } from './amounts.js';
 import {
@@ -25,6 +25,8 @@ export interface GoodsReceiptLineProps {
   readonly netAmount: Money;
   readonly taxAmount: Money;
   readonly grossAmount: Money;
+  /** How much of this line has already been invoiced. Materialized for checks. */
+  readonly invoicedQuantity: Quantity;
 }
 
 export interface GoodsReceiptProps {
@@ -172,6 +174,7 @@ export class GoodsReceipt {
         netAmount: amounts.value.net,
         taxAmount: amounts.value.tax,
         grossAmount: amounts.value.gross,
+        invoicedQuantity: Quantity.zero(),
       });
     }
 
@@ -232,6 +235,86 @@ export class GoodsReceipt {
 
   cancel(input: ReceiptInput): Result<GoodsReceipt> {
     return this.moveTo('cancelled', input);
+  }
+
+  /**
+   * Adds invoiced quantities to the lines, refusing anything beyond what was
+   * received.
+   *
+   * `docs/02 §4.5`: one receipt may be invoiced by several invoices, but the
+   * cumulative invoiced quantity never exceeds the received quantity. The
+   * caller holds the receipt row lock for the whole posting.
+   */
+  recordInvoice(
+    invoices: readonly { readonly lineId: string; readonly quantity: Quantity }[],
+    input: { readonly actorId: string; readonly now: Date },
+  ): Result<GoodsReceipt> {
+    if (this.props.status !== 'posted') {
+      return failWith('PURCHASING.RECEIPT_NOT_POSTED', 'Only a posted receipt can be invoiced', {
+        status: this.props.status,
+      });
+    }
+
+    const byLine = new Map<string, Quantity>();
+    for (const invoice of invoices) {
+      if (invoice.quantity.isZero() || invoice.quantity.isNegative()) {
+        return failWith('PURCHASING.INVALID_QUANTITY', 'An invoiced quantity must be positive');
+      }
+      const known = this.props.lines.some((line) => line.id === invoice.lineId);
+      if (!known) {
+        return failWith('PURCHASING.RECEIPT_LINE_NOT_FOUND', 'That line is not on this receipt', {
+          lineId: invoice.lineId,
+        });
+      }
+      byLine.set(
+        invoice.lineId,
+        (byLine.get(invoice.lineId) ?? Quantity.zero()).add(invoice.quantity),
+      );
+    }
+
+    const lines: GoodsReceiptLineProps[] = [];
+    for (const line of this.props.lines) {
+      const extra = byLine.get(line.id);
+      if (extra === undefined) {
+        lines.push(line);
+        continue;
+      }
+      const invoiced = line.invoicedQuantity.add(extra);
+      if (invoiced.compare(line.quantity) > 0) {
+        return failWith(
+          'PURCHASING.OVER_INVOICE',
+          'Invoiced quantity cannot exceed the received quantity',
+          {
+            lineId: line.id,
+            itemId: line.itemId,
+            received: line.quantity.toStorageString(),
+            alreadyInvoiced: line.invoicedQuantity.toStorageString(),
+            requested: extra.toStorageString(),
+          },
+        );
+      }
+      lines.push({ ...line, invoicedQuantity: invoiced });
+    }
+
+    return ok(
+      new GoodsReceipt({
+        ...this.props,
+        lines,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
+  }
+
+  lineById(lineId: string): GoodsReceiptLineProps | null {
+    return this.props.lines.find((line) => line.id === lineId) ?? null;
+  }
+
+  /** Received minus already invoiced. Never negative. */
+  outstandingToInvoice(line: GoodsReceiptLineProps): Quantity {
+    const remaining = line.quantity.sub(line.invoicedQuantity);
+    return remaining.isNegative() ? Quantity.zero() : remaining;
   }
 
   private moveTo(to: DocumentStatus, input: ReceiptInput): Result<GoodsReceipt> {
