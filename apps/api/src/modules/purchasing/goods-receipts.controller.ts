@@ -6,9 +6,14 @@ import {
   GetGoodsReceiptUseCase,
   ListGoodsReceiptsUseCase,
   PostGoodsReceiptUseCase,
+  ReverseGoodsReceiptUseCase,
   SubmitGoodsReceiptUseCase,
 } from '@wistally/application';
-import { createGoodsReceiptRequestSchema, listGoodsReceiptsQuerySchema } from '@wistally/contracts';
+import {
+  createGoodsReceiptRequestSchema,
+  listGoodsReceiptsQuerySchema,
+  reverseDocumentRequestSchema,
+} from '@wistally/contracts';
 import { z } from 'zod';
 
 import { RequirePermissions } from '../../common/decorators.js';
@@ -32,6 +37,8 @@ export class GoodsReceiptsController {
     private readonly approveUseCase: ApproveGoodsReceiptUseCase,
     @Inject(PostGoodsReceiptUseCase)
     private readonly postUseCase: PostGoodsReceiptUseCase,
+    @Inject(ReverseGoodsReceiptUseCase)
+    private readonly reverseUseCase: ReverseGoodsReceiptUseCase,
     @Inject(CancelGoodsReceiptUseCase)
     private readonly cancelUseCase: CancelGoodsReceiptUseCase,
   ) {}
@@ -115,6 +122,25 @@ export class GoodsReceiptsController {
       id: idSchema.parse(rawId),
       actorId: user.id,
       ip: request.ip,
+    });
+    if (!result.ok) {
+      throw result.error;
+    }
+    return { data: result.value, meta: { traceId: request.id } };
+  }
+
+  @Post(':id/reverse')
+  @RequirePermissions('purchasing.receipt.post')
+  async reverse(@Param('id') rawId: string, @Body() body: unknown, @Req() request: AuthedRequest) {
+    const input = reverseDocumentRequestSchema.parse(body ?? {});
+    const user = requireUser(request);
+    const result = await this.reverseUseCase.execute({
+      companyId: user.companyId,
+      id: idSchema.parse(rawId),
+      actorId: user.id,
+      ip: request.ip,
+      reason: input.reason,
+      date: input.date,
     });
     if (!result.ok) {
       throw result.error;

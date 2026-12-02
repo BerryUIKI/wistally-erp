@@ -5,6 +5,7 @@ import type {
 } from '@wistally/contracts';
 import type {
   AuditLogRepository,
+  CompanyRepository,
   DocumentSequenceRepository,
   GoodsReceiptRepository,
   OpenItemRepository,
@@ -19,11 +20,12 @@ import {
   PurchaseInvoice as PurchaseInvoiceModel,
   parseTaxRate,
 } from '@wistally/domain';
-import type { Clock, IdGenerator, Result, UnitOfWork } from '@wistally/kernel';
-import { Money, Quantity, addDays, fail, failWith, ok } from '@wistally/kernel';
+import type { Clock, IdGenerator, Result, Tx, UnitOfWork } from '@wistally/kernel';
+import { Money, Quantity, addDays, businessDate, fail, failWith, ok } from '@wistally/kernel';
 
 import { periodKeyOf } from '../accounting/journals.js';
 import type { PostingService } from '../accounting/posting.js';
+import type { JournalReverser } from '../accounting/reversal-service.js';
 import type { PurchaseOrderCommand } from './orders.js';
 
 export interface CreatePurchaseInvoiceInput
@@ -69,6 +71,8 @@ export function toPurchaseInvoiceView(row: PurchaseInvoiceListRow): PurchaseInvo
     })),
     postedAt: props.postedAt?.toISOString() ?? null,
     postedBy: props.postedBy,
+    reversalOfId: props.reversalOfId,
+    reversalOfDocNo: row.reversalOfDocNo,
     createdAt: props.createdAt.toISOString(),
     createdBy: props.createdBy,
     updatedAt: props.updatedAt.toISOString(),
@@ -324,6 +328,8 @@ export class PostPurchaseInvoiceUseCase {
     private readonly receipts: GoodsReceiptRepository,
     private readonly openItems: OpenItemRepository,
     private readonly posting: PostingService,
+    private readonly reverser: JournalReverser,
+    private readonly companies: CompanyRepository,
     private readonly audit: AuditLogRepository,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
@@ -350,6 +356,10 @@ export class PostPurchaseInvoiceUseCase {
           'Only an approved invoice can be posted',
           { status: props.status },
         );
+      }
+
+      if (props.reversalOfId !== null) {
+        return this.postReversal(tx, invoice, input);
       }
 
       const receipt = await this.receipts.lockById(tx, input.companyId, props.goodsReceiptId);
@@ -455,6 +465,268 @@ export class PostPurchaseInvoiceUseCase {
       const reloaded = await this.invoices.findById(tx, input.companyId, props.id);
       if (!reloaded) {
         throw new Error('The purchase invoice disappeared inside its own transaction');
+      }
+      return ok(toPurchaseInvoiceView(reloaded));
+    });
+  }
+
+  /**
+   * Posts the document that reverses an invoice.
+   *
+   * The journal entry is reversed, the payables open item the invoice opened is
+   * removed, and the invoiced quantities go back to the receipt so the goods can
+   * be invoiced again. An invoice something has been settled against cannot be
+   * reversed until that settlement is undone.
+   */
+  private async postReversal(
+    tx: Tx,
+    reversal: PurchaseInvoice,
+    input: PostPurchaseInvoiceInput,
+  ): Promise<Result<PurchaseInvoiceView>> {
+    const now = this.clock.now();
+    const props = reversal.snapshot;
+    const originalId = props.reversalOfId as string;
+
+    const originalRow = await this.invoices.findById(tx, input.companyId, originalId);
+    if (!originalRow) {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.INVOICE_NOT_FOUND',
+        'The invoice this document reverses no longer exists',
+        { id: originalId },
+      );
+    }
+    const original = originalRow.invoice;
+    if (original.snapshot.status !== 'posted') {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.INVALID_STATE',
+        'Only a posted invoice can be reversed',
+        { status: original.snapshot.status },
+      );
+    }
+
+    const openItem = await this.openItems.findBySource(
+      tx,
+      input.companyId,
+      'purchase_invoice',
+      original.snapshot.id,
+    );
+    if (openItem && openItem.snapshot.status !== 'open') {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.INVOICE_SETTLED',
+        'This invoice has been settled; undo the settlement first',
+        { docNo: original.snapshot.docNo, status: openItem.snapshot.status },
+      );
+    }
+
+    const receipt = await this.receipts.lockById(
+      tx,
+      input.companyId,
+      original.snapshot.goodsReceiptId,
+    );
+    if (!receipt) {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.RECEIPT_NOT_FOUND',
+        'Goods receipt not found',
+        { id: original.snapshot.goodsReceiptId },
+      );
+    }
+    const released = receipt.releaseInvoice(
+      original.snapshot.lines.map((line) => ({
+        lineId: line.goodsReceiptLineId,
+        quantity: line.quantity,
+      })),
+      { actorId: input.actorId, now },
+    );
+    if (!released.ok) {
+      return fail(released.error);
+    }
+    const savedReceipt = await this.receipts.updateInvoiced(tx, released.value);
+    if (!savedReceipt) {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.VERSION_CONFLICT',
+        'This receipt was changed by somebody else; reload and try again',
+      );
+    }
+
+    if (openItem) {
+      await this.openItems.deleteBySource(
+        tx,
+        input.companyId,
+        'purchase_invoice',
+        original.snapshot.id,
+      );
+    }
+
+    const company = await this.companies.findById(tx, input.companyId);
+    if (!company) {
+      return failWith<PurchaseInvoiceView>('ORG.COMPANY_NOT_FOUND', 'Company not found');
+    }
+    const entry = await this.reverser.reverseBySource(tx, {
+      companyId: input.companyId,
+      sourceType: 'purchase_invoice',
+      sourceId: original.snapshot.id,
+      sourceEvent: 'posted',
+      entryDate: businessDate(now, company.timezone),
+      reason: props.note ?? `Reversal of ${original.snapshot.docNo}`,
+      actorId: input.actorId,
+      ip: input.ip,
+      now,
+    });
+    if (!entry.ok) {
+      return fail(entry.error);
+    }
+
+    const marked = original.markReversed({ actorId: input.actorId, now });
+    if (!marked.ok) {
+      return fail(marked.error);
+    }
+    const originalSaved = await this.invoices.update(tx, marked.value);
+    if (!originalSaved) {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.VERSION_CONFLICT',
+        'This invoice was changed by somebody else; reload and try again',
+      );
+    }
+
+    const moved = reversal.post({ actorId: input.actorId, now });
+    if (!moved.ok) {
+      return fail(moved.error);
+    }
+    const saved = await this.invoices.update(tx, moved.value);
+    if (!saved) {
+      return failWith<PurchaseInvoiceView>(
+        'PURCHASING.VERSION_CONFLICT',
+        'This invoice was changed by somebody else; reload and try again',
+      );
+    }
+
+    await this.audit.append(tx, {
+      id: this.ids.next(),
+      companyId: input.companyId,
+      actorId: input.actorId,
+      action: 'purchasing.invoice.reversed',
+      entityType: 'purchase_invoice',
+      entityId: original.snapshot.id,
+      before: { status: 'posted' },
+      after: {
+        status: 'reversed',
+        reversalId: props.id,
+        reversalDocNo: props.docNo,
+        journalEntryId: entry.value,
+      },
+      ip: input.ip,
+      createdAt: now,
+    });
+
+    const reloaded = await this.invoices.findById(tx, input.companyId, props.id);
+    if (!reloaded) {
+      throw new Error('The purchase invoice disappeared inside its own transaction');
+    }
+    return ok(toPurchaseInvoiceView(reloaded));
+  }
+}
+
+export interface ReversePurchaseInvoiceInput {
+  readonly companyId: string;
+  readonly id: string;
+  readonly actorId: string;
+  readonly ip: string | null;
+  readonly reason?: string | undefined;
+  /** Business date for the reversal document; defaults to today. */
+  readonly date?: string | undefined;
+}
+
+/** Opens the reversing document for a posted invoice. */
+export class ReversePurchaseInvoiceUseCase {
+  constructor(
+    private readonly uow: UnitOfWork,
+    private readonly invoices: PurchaseInvoiceRepository,
+    private readonly openItems: OpenItemRepository,
+    private readonly companies: CompanyRepository,
+    private readonly sequences: DocumentSequenceRepository,
+    private readonly audit: AuditLogRepository,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  async execute(input: ReversePurchaseInvoiceInput): Promise<Result<PurchaseInvoiceView>> {
+    const now = this.clock.now();
+    return this.uow.transaction(async (tx) => {
+      const row = await this.invoices.findById(tx, input.companyId, input.id);
+      if (!row) {
+        return failWith<PurchaseInvoiceView>(
+          'PURCHASING.INVOICE_NOT_FOUND',
+          'Purchase invoice not found',
+          { id: input.id },
+        );
+      }
+      if (row.invoice.snapshot.status !== 'posted') {
+        return failWith<PurchaseInvoiceView>(
+          'PURCHASING.INVOICE_NOT_POSTED',
+          'Only a posted invoice can be reversed',
+          { status: row.invoice.snapshot.status },
+        );
+      }
+      const openItem = await this.openItems.findBySource(
+        tx,
+        input.companyId,
+        'purchase_invoice',
+        row.invoice.snapshot.id,
+      );
+      if (openItem && openItem.snapshot.status !== 'open') {
+        return failWith<PurchaseInvoiceView>(
+          'PURCHASING.INVOICE_SETTLED',
+          'This invoice has been settled; undo the settlement first',
+          { docNo: row.invoice.snapshot.docNo, status: openItem.snapshot.status },
+        );
+      }
+      const company = await this.companies.findById(tx, input.companyId);
+      if (!company) {
+        return failWith<PurchaseInvoiceView>('ORG.COMPANY_NOT_FOUND', 'Company not found');
+      }
+      const reversalDate = input.date ?? businessDate(now, company.timezone);
+
+      const docNo = await this.sequences.allocate(tx, {
+        companyId: input.companyId,
+        docType: 'purchase_invoice',
+        periodKey: periodKeyOf(reversalDate),
+        prefix: 'PI',
+        padding: 4,
+      });
+
+      const created = PurchaseInvoiceModel.createReversal(row.invoice, {
+        id: this.ids.next(),
+        docNo: docNo.docNo,
+        invoiceDate: reversalDate,
+        note: input.reason?.trim() || `Reversal of ${row.invoice.snapshot.docNo}`,
+        lineIds: row.invoice.snapshot.lines.map(() => this.ids.next()),
+        actorId: input.actorId,
+        now,
+      });
+      if (!created.ok) {
+        return fail(created.error);
+      }
+      await this.invoices.insert(tx, created.value);
+      await this.audit.append(tx, {
+        id: this.ids.next(),
+        companyId: input.companyId,
+        actorId: input.actorId,
+        action: 'purchasing.invoice.reversal_created',
+        entityType: 'purchase_invoice',
+        entityId: created.value.snapshot.id,
+        before: null,
+        after: {
+          docNo: created.value.snapshot.docNo,
+          reversalOfId: row.invoice.snapshot.id,
+          reversalOfDocNo: row.invoice.snapshot.docNo,
+        },
+        ip: input.ip,
+        createdAt: now,
+      });
+
+      const reloaded = await this.invoices.findById(tx, input.companyId, created.value.snapshot.id);
+      if (!reloaded) {
+        throw new Error('The reversal disappeared inside its own transaction');
       }
       return ok(toPurchaseInvoiceView(reloaded));
     });

@@ -55,6 +55,15 @@ export interface StockMovementRequest {
    * instead; that keeps the total value of the two warehouses unchanged.
    */
   readonly exactAmount?: Money | undefined;
+  /**
+   * Values an issue at a cost other than the moving average.
+   *
+   * Only a reversal uses it: it must give back exactly the cost the original
+   * document brought in (`docs/03 §8` rule 5), not today's average. Any
+   * difference the average has moved by stays in the balance, and an issue
+   * that would push the value below zero is clamped and written off.
+   */
+  readonly costOverride?: Money | undefined;
   readonly movementDate: string;
   readonly sourceType: StockSourceType;
   readonly sourceId: string;
@@ -155,6 +164,12 @@ export class InventoryBalance {
         'Only a receipt can take an exact amount',
       );
     }
+    if (request.costOverride !== undefined && request.kind !== 'issue') {
+      return failWith(
+        'INVENTORY.COST_OVERRIDE_NOT_ALLOWED',
+        'Only an issue can take a cost override',
+      );
+    }
 
     const accounting =
       request.kind === 'receipt' ? this.accountReceipt(request) : this.accountIssue(request);
@@ -251,14 +266,20 @@ export class InventoryBalance {
     }
 
     const currency = this.props.totalValue.currency;
-    const unitCost = this.averageUnitCost;
+    const override = request.costOverride;
+    if (override && (override.isNegative() || override.currency !== currency)) {
+      return failWith('INVENTORY.INVALID_UNIT_COST', 'The issue cost is out of range', {
+        currency: override.currency,
+      });
+    }
+    const unitCost = override ?? this.averageUnitCost;
     const wholeBalance = this.props.quantity.equals(request.quantity);
 
     // Issuing the whole balance takes its exact value, absorbing rounding
-    // residue instead of leaving a dust amount behind.
-    const amountDelta = wholeBalance
-      ? this.props.totalValue
-      : unitCost.mulByQuantity(request.quantity);
+    // residue instead of leaving a dust amount behind — unless the issue is a
+    // reversal, which must carry the original cost.
+    const amountDelta =
+      wholeBalance && !override ? this.props.totalValue : unitCost.mulByQuantity(request.quantity);
     let totalValue = this.props.totalValue.sub(amountDelta);
     let writtenOff = Money.zero(currency);
     if (totalValue.isNegative()) {

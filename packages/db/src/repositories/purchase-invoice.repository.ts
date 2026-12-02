@@ -11,6 +11,7 @@ import { PurchaseInvoice as PurchaseInvoiceModel } from '@wistally/domain';
 import type { Tx } from '@wistally/kernel';
 import { Money, Quantity } from '@wistally/kernel';
 import { type SQL, and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 
 import type { Database } from '../client.js';
 import { items, uoms } from '../schema/catalog.js';
@@ -75,6 +76,7 @@ function toInvoice(row: InvoiceRow, lines: readonly PurchaseInvoiceLineProps[]):
     lines,
     postedAt: row.postedAt,
     postedBy: row.postedBy,
+    reversalOfId: row.reversalOfId,
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     updatedAt: row.updatedAt,
@@ -181,16 +183,19 @@ async function loadInvoices(
   conditions: readonly SQL[],
   limit: number,
 ): Promise<PurchaseInvoiceListRow[]> {
+  const originals = alias(purchaseInvoices, 'reversed_invoice');
   const headers = await db
     .select({
       invoice: purchaseInvoices,
       supplierCode: parties.code,
       supplierName: parties.name,
       receiptDocNo: goodsReceipts.docNo,
+      reversalOfDocNo: originals.docNo,
     })
     .from(purchaseInvoices)
     .innerJoin(parties, eq(parties.id, purchaseInvoices.supplierPartyId))
     .innerJoin(goodsReceipts, eq(goodsReceipts.id, purchaseInvoices.goodsReceiptId))
+    .leftJoin(originals, eq(originals.id, purchaseInvoices.reversalOfId))
     .where(and(...conditions))
     .orderBy(
       desc(purchaseInvoices.invoiceDate),
@@ -217,6 +222,7 @@ async function loadInvoices(
       supplierCode: header.supplierCode,
       supplierName: header.supplierName,
       receiptDocNo: header.receiptDocNo,
+      reversalOfDocNo: header.reversalOfDocNo,
       lines: lineRows,
     };
   });
@@ -236,6 +242,7 @@ export class DrizzlePurchaseInvoiceRepository implements PurchaseInvoiceReposito
       invoiceDate: props.invoiceDate,
       dueDate: props.dueDate,
       currency: props.currency,
+      reversalOfId: props.reversalOfId,
       ...headerValues(invoice),
       createdAt: props.createdAt,
       createdBy: props.createdBy,

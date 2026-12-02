@@ -18,6 +18,8 @@ export interface GoodsReceiptListRow {
   readonly warehouseCode: string;
   readonly warehouseName: string;
   readonly orderDocNo: string;
+  /** The document this one reverses, if it is a reversal. */
+  readonly reversalOfDocNo: string | null;
   readonly lines: readonly GoodsReceiptLineRow[];
 }
 

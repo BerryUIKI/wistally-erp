@@ -9,7 +9,7 @@ import { formatDateTime, formatMoney, trimZeros } from '../../lib/format';
 import { DocumentStatusBadge } from './DocumentStatusBadge';
 import { PurchaseInvoiceForm } from './PurchaseInvoiceForm';
 
-type InvoiceAction = 'submit' | 'approve' | 'post' | 'cancel';
+type InvoiceAction = 'submit' | 'approve' | 'post' | 'cancel' | 'reverse';
 
 export function PurchaseInvoicesTab() {
   const { can } = useAuth();
@@ -173,8 +173,12 @@ function PurchaseInvoiceDetail({
       );
       onChanged(
         action === 'post'
-          ? `${updated.docNo} posted: the accrual reversed and the payable opened.`
-          : `${updated.docNo} is now ${updated.status}.`,
+          ? updated.reversalOfDocNo
+            ? `${updated.docNo} posted: the invoice entry reversed and the payable removed.`
+            : `${updated.docNo} posted: the accrual reversed and the payable opened.`
+          : action === 'reverse'
+            ? `Reversal ${updated.docNo} created; submit, approve and post it to finish.`
+            : `${updated.docNo} is now ${updated.status}.`,
       );
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Failed to change the invoice');
@@ -194,6 +198,7 @@ function PurchaseInvoiceDetail({
           <p className="mt-0.5 text-xs text-slate-500">
             {invoice.receiptDocNo} · {invoice.supplierName} · {invoice.invoiceDate} · due{' '}
             {invoice.dueDate}
+            {invoice.reversalOfDocNo ? ` · reversal of ${invoice.reversalOfDocNo}` : ''}
             {invoice.postedAt ? ` · posted ${formatDateTime(invoice.postedAt)}` : ''}
           </p>
         </div>
@@ -226,6 +231,16 @@ function PurchaseInvoiceDetail({
               className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
             >
               {busy === 'post' ? 'Posting…' : 'Post'}
+            </button>
+          ) : null}
+          {invoice.status === 'posted' && canPost ? (
+            <button
+              type="button"
+              onClick={() => void act('reverse')}
+              disabled={busy !== null}
+              className="rounded-md border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60"
+            >
+              {busy === 'reverse' ? 'Opening…' : 'Reverse'}
             </button>
           ) : null}
           {(invoice.status === 'draft' ||

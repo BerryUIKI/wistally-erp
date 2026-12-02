@@ -184,6 +184,8 @@ export const goodsReceiptViewSchema = z.object({
   lines: z.array(goodsReceiptLineViewSchema),
   postedAt: z.string().nullable(),
   postedBy: z.string().nullable(),
+  reversalOfId: z.string().uuid().nullable(),
+  reversalOfDocNo: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().uuid(),
   updatedAt: z.string(),
@@ -267,6 +269,8 @@ export const purchaseInvoiceViewSchema = z.object({
   lines: z.array(purchaseInvoiceLineViewSchema),
   postedAt: z.string().nullable(),
   postedBy: z.string().nullable(),
+  reversalOfId: z.string().uuid().nullable(),
+  reversalOfDocNo: z.string().nullable(),
   createdAt: z.string(),
   createdBy: z.string().uuid(),
   updatedAt: z.string(),
@@ -283,3 +287,20 @@ export const listPurchaseInvoicesQuerySchema = z.object({
 });
 
 export type ListPurchaseInvoicesQuery = z.infer<typeof listPurchaseInvoicesQuerySchema>;
+
+// —— Reversal ————————————————————————————————————————————————
+
+/**
+ * Opens a reversing document for a posted goods receipt or purchase invoice.
+ * The reversal then runs its own submit → approve → post like any document.
+ */
+export const reverseDocumentRequestSchema = z.object({
+  reason: z.string().trim().max(200, 'A reason is at most 200 characters').optional(),
+  /** Business date the reversal is dated; defaults to today. */
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD business date')
+    .optional(),
+});
+
+export type ReverseDocumentRequest = z.infer<typeof reverseDocumentRequestSchema>;

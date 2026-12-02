@@ -6,11 +6,13 @@ import {
   GetPurchaseInvoiceUseCase,
   ListPurchaseInvoicesUseCase,
   PostPurchaseInvoiceUseCase,
+  ReversePurchaseInvoiceUseCase,
   SubmitPurchaseInvoiceUseCase,
 } from '@wistally/application';
 import {
   createPurchaseInvoiceRequestSchema,
   listPurchaseInvoicesQuerySchema,
+  reverseDocumentRequestSchema,
 } from '@wistally/contracts';
 import { z } from 'zod';
 
@@ -35,6 +37,8 @@ export class PurchaseInvoicesController {
     private readonly approveUseCase: ApprovePurchaseInvoiceUseCase,
     @Inject(PostPurchaseInvoiceUseCase)
     private readonly postUseCase: PostPurchaseInvoiceUseCase,
+    @Inject(ReversePurchaseInvoiceUseCase)
+    private readonly reverseUseCase: ReversePurchaseInvoiceUseCase,
     @Inject(CancelPurchaseInvoiceUseCase)
     private readonly cancelUseCase: CancelPurchaseInvoiceUseCase,
   ) {}
@@ -118,6 +122,25 @@ export class PurchaseInvoicesController {
       id: idSchema.parse(rawId),
       actorId: user.id,
       ip: request.ip,
+    });
+    if (!result.ok) {
+      throw result.error;
+    }
+    return { data: result.value, meta: { traceId: request.id } };
+  }
+
+  @Post(':id/reverse')
+  @RequirePermissions('purchasing.invoice.post')
+  async reverse(@Param('id') rawId: string, @Body() body: unknown, @Req() request: AuthedRequest) {
+    const input = reverseDocumentRequestSchema.parse(body ?? {});
+    const user = requireUser(request);
+    const result = await this.reverseUseCase.execute({
+      companyId: user.companyId,
+      id: idSchema.parse(rawId),
+      actorId: user.id,
+      ip: request.ip,
+      reason: input.reason,
+      date: input.date,
     });
     if (!result.ok) {
       throw result.error;

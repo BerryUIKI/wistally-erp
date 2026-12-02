@@ -16,6 +16,8 @@ export interface PurchaseInvoiceListRow {
   readonly supplierCode: string;
   readonly supplierName: string;
   readonly receiptDocNo: string;
+  /** The document this one reverses, if it is a reversal. */
+  readonly reversalOfDocNo: string | null;
   readonly lines: readonly PurchaseInvoiceLineRow[];
 }
 

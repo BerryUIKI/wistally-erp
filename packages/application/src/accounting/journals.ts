@@ -577,6 +577,137 @@ export interface ReverseJournalEntryInput extends ReverseJournalEntryRequest {
   readonly ip: string | null;
 }
 
+export interface ReversePostedEntryDeps {
+  readonly journals: JournalEntryRepository;
+  readonly periods: PeriodRepository;
+  readonly sequences: DocumentSequenceRepository;
+  readonly ledger: LedgerRepository;
+  readonly audit: AuditLogRepository;
+  readonly ids: IdGenerator;
+}
+
+export interface ReversePostedEntryInput {
+  readonly companyId: string;
+  readonly entryId: string;
+  /** The business date the reversal posts on; it must fall in an open period. */
+  readonly entryDate: string;
+  readonly reason: string | null;
+  readonly expectedVersion?: number | undefined;
+  readonly actorId: string;
+  readonly ip: string | null;
+  readonly now: Date;
+}
+
+/**
+ * Reverses one posted journal entry inside the caller's transaction.
+ *
+ * A document reversal needs this to run in the same transaction as its own
+ * stock and payable changes, and `UnitOfWork.transaction` cannot nest — so the
+ * work lives here and both the plain reversal use case and the document
+ * reversals call it.
+ */
+export async function reversePostedEntry(
+  tx: Tx,
+  deps: ReversePostedEntryDeps,
+  input: ReversePostedEntryInput,
+): Promise<Result<JournalEntryView>> {
+  const original = await deps.journals.findById(tx, input.companyId, input.entryId);
+  if (!original) {
+    return failWith<JournalEntryView>(
+      'ACCOUNTING.JOURNAL_ENTRY_NOT_FOUND',
+      'Journal entry not found',
+      { id: input.entryId },
+    );
+  }
+  if (input.expectedVersion !== undefined && original.snapshot.version !== input.expectedVersion) {
+    return failWith<JournalEntryView>(
+      'ACCOUNTING.VERSION_CONFLICT',
+      'This entry was changed by somebody else; reload and try again',
+    );
+  }
+  if (original.snapshot.status !== 'posted') {
+    return failWith<JournalEntryView>(
+      'ACCOUNTING.ENTRY_NOT_POSTED',
+      'Only a posted entry can be reversed',
+    );
+  }
+  if (original.snapshot.reversalOfId !== null) {
+    return failWith<JournalEntryView>(
+      'ACCOUNTING.REVERSAL_OF_REVERSAL',
+      'A reversing entry cannot be reversed',
+    );
+  }
+
+  const period = await requireOpenPeriod(tx, deps.periods, input.companyId, input.entryDate);
+  if (!period.ok) {
+    return fail(period.error);
+  }
+  const docNo = await deps.sequences.allocate(tx, {
+    companyId: input.companyId,
+    docType: 'journal',
+    periodKey: periodKeyOf(input.entryDate),
+    prefix: 'JE',
+    padding: 4,
+  });
+
+  const reason = input.reason?.trim();
+  const memo = `Reversal of ${original.snapshot.docNo ?? 'the original entry'}${
+    reason ? `: ${reason}` : ''
+  }`;
+  const created = JournalEntryModel.createReversal(original, {
+    id: deps.ids.next(),
+    docNo: docNo.docNo,
+    entryDate: input.entryDate,
+    memo,
+    lineIds: original.snapshot.lines.map(() => deps.ids.next()),
+    actorId: input.actorId,
+    now: input.now,
+  });
+  if (!created.ok) {
+    return fail(created.error);
+  }
+  await deps.journals.insert(tx, created.value);
+  await deps.ledger.append(
+    tx,
+    ledgerEntriesFor(created.value, period.value.id, input.actorId, input.now, deps.ids),
+  );
+
+  const marked = original.markReversed(input.actorId, input.now);
+  if (!marked.ok) {
+    return fail(marked.error);
+  }
+  const applied = await deps.journals.updateStatus(tx, marked.value);
+  if (!applied) {
+    return failWith<JournalEntryView>(
+      'ACCOUNTING.VERSION_CONFLICT',
+      'This entry was changed by somebody else; reload and try again',
+    );
+  }
+
+  await deps.audit.append(tx, {
+    id: deps.ids.next(),
+    companyId: input.companyId,
+    actorId: input.actorId,
+    action: 'accounting.journal.reversed',
+    entityType: 'journal_entry',
+    entityId: original.snapshot.id,
+    before: auditSnapshot(original),
+    after: {
+      reversalId: created.value.snapshot.id,
+      reversalDocNo: created.value.snapshot.docNo,
+      reason: reason ?? null,
+    },
+    ip: input.ip,
+    createdAt: input.now,
+  });
+
+  return ok(
+    toJournalEntryView(
+      await loadedRow(tx, deps.journals, input.companyId, created.value.snapshot.id),
+    ),
+  );
+}
+
 export class ReverseJournalEntryUseCase {
   constructor(
     private readonly uow: UnitOfWork,
@@ -594,107 +725,30 @@ export class ReverseJournalEntryUseCase {
     const now = this.clock.now();
 
     return this.uow.transaction(async (tx) => {
-      const original = await this.journals.findById(tx, input.companyId, input.entryId);
-      if (!original) {
-        return failWith<JournalEntryView>(
-          'ACCOUNTING.JOURNAL_ENTRY_NOT_FOUND',
-          'Journal entry not found',
-          {
-            id: input.entryId,
-          },
-        );
-      }
-      if (original.snapshot.version !== input.version) {
-        return failWith<JournalEntryView>(
-          'ACCOUNTING.VERSION_CONFLICT',
-          'This entry was changed by somebody else; reload and try again',
-        );
-      }
-      if (original.snapshot.status !== 'posted') {
-        return failWith<JournalEntryView>(
-          'ACCOUNTING.ENTRY_NOT_POSTED',
-          'Only a posted entry can be reversed',
-        );
-      }
-      if (original.snapshot.reversalOfId !== null) {
-        return failWith<JournalEntryView>(
-          'ACCOUNTING.REVERSAL_OF_REVERSAL',
-          'A reversing entry cannot be reversed',
-        );
-      }
-
       const company = await this.companies.findById(tx, input.companyId);
       if (!company) {
         return failWith<JournalEntryView>('ORG.COMPANY_NOT_FOUND', 'Company not found');
       }
-      const entryDate = businessDate(now, company.timezone);
-      const period = await requireOpenPeriod(tx, this.periods, input.companyId, entryDate);
-      if (!period.ok) {
-        return fail(period.error);
-      }
-      const docNo = await this.sequences.allocate(tx, {
-        companyId: input.companyId,
-        docType: 'journal',
-        periodKey: periodKeyOf(entryDate),
-        prefix: 'JE',
-        padding: 4,
-      });
-
-      const reason = input.reason?.trim();
-      const memo = `Reversal of ${original.snapshot.docNo ?? 'the original entry'}${
-        reason ? `: ${reason}` : ''
-      }`;
-      const created = JournalEntryModel.createReversal(original, {
-        id: this.ids.next(),
-        docNo: docNo.docNo,
-        entryDate,
-        memo,
-        lineIds: original.snapshot.lines.map(() => this.ids.next()),
-        actorId: input.actorId,
-        now,
-      });
-      if (!created.ok) {
-        return fail(created.error);
-      }
-      await this.journals.insert(tx, created.value);
-      await this.ledger.append(
+      return reversePostedEntry(
         tx,
-        ledgerEntriesFor(created.value, period.value.id, input.actorId, now, this.ids),
-      );
-
-      const marked = original.markReversed(input.actorId, now);
-      if (!marked.ok) {
-        return fail(marked.error);
-      }
-      const applied = await this.journals.updateStatus(tx, marked.value);
-      if (!applied) {
-        return failWith<JournalEntryView>(
-          'ACCOUNTING.VERSION_CONFLICT',
-          'This entry was changed by somebody else; reload and try again',
-        );
-      }
-
-      await this.audit.append(tx, {
-        id: this.ids.next(),
-        companyId: input.companyId,
-        actorId: input.actorId,
-        action: 'accounting.journal.reversed',
-        entityType: 'journal_entry',
-        entityId: original.snapshot.id,
-        before: auditSnapshot(original),
-        after: {
-          reversalId: created.value.snapshot.id,
-          reversalDocNo: created.value.snapshot.docNo,
-          reason: reason ?? null,
+        {
+          journals: this.journals,
+          periods: this.periods,
+          sequences: this.sequences,
+          ledger: this.ledger,
+          audit: this.audit,
+          ids: this.ids,
         },
-        ip: input.ip,
-        createdAt: now,
-      });
-
-      return ok(
-        toJournalEntryView(
-          await loadedRow(tx, this.journals, input.companyId, created.value.snapshot.id),
-        ),
+        {
+          companyId: input.companyId,
+          entryId: input.entryId,
+          entryDate: businessDate(now, company.timezone),
+          reason: input.reason ?? null,
+          expectedVersion: input.version,
+          actorId: input.actorId,
+          ip: input.ip,
+          now,
+        },
       );
     });
   }

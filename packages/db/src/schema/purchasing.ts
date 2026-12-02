@@ -142,10 +142,12 @@ export const goodsReceipts = mysqlTable(
     note: varchar('note', { length: 200 }),
     postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
     postedBy: char('posted_by', { length: 36 }),
+    reversalOfId: char('reversal_of_id', { length: 36 }),
     ...timestamps(),
   },
   (table) => [
     uniqueIndex('uq_goods_receipts_company_doc').on(table.companyId, table.docNo),
+    uniqueIndex('uq_goods_receipts_reversal').on(table.reversalOfId),
     index('idx_goods_receipts_company_date').on(table.companyId, table.receiptDate),
     index('idx_goods_receipts_company_order').on(table.companyId, table.purchaseOrderId),
     index('idx_goods_receipts_company_status').on(table.companyId, table.status),

@@ -8,6 +8,7 @@ import {
   CreateGoodsReceiptUseCase,
   CreatePurchaseInvoiceUseCase,
   CreatePurchaseOrderUseCase,
+  JournalReverser,
   ListOpenItemsUseCase,
   MappingAccountResolver,
   PostGoodsReceiptUseCase,
@@ -129,12 +130,15 @@ describeIfDatabase('purchasing: invoices and payables', () => {
     );
     const submitReceipt = new SubmitGoodsReceiptUseCase(unitOfWork, receipts, audit, clock, ids);
     const approveReceipt = new ApproveGoodsReceiptUseCase(unitOfWork, receipts, audit, clock, ids);
+    const reverser = new JournalReverser(journals, periods, sequences, ledger, audit, ids);
     const postReceipt = new PostGoodsReceiptUseCase(
       unitOfWork,
       receipts,
       orders,
       inventory,
       posting,
+      reverser,
+      companies,
       audit,
       clock,
       ids,
@@ -157,6 +161,8 @@ describeIfDatabase('purchasing: invoices and payables', () => {
       receipts,
       openItems,
       posting,
+      reverser,
+      companies,
       audit,
       clock,
       ids,
