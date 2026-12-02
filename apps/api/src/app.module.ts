@@ -22,6 +22,7 @@ import { PartiesController } from './modules/party/parties.controller.js';
 import { GoodsReceiptsController } from './modules/purchasing/goods-receipts.controller.js';
 import { PurchaseInvoicesController } from './modules/purchasing/purchase-invoices.controller.js';
 import { PurchaseOrdersController } from './modules/purchasing/purchase-orders.controller.js';
+import { PurchaseReturnsController } from './modules/purchasing/purchase-returns.controller.js';
 
 @Module({
   imports: [InfrastructureModule],
@@ -43,6 +44,7 @@ import { PurchaseOrdersController } from './modules/purchasing/purchase-orders.c
     PurchaseOrdersController,
     GoodsReceiptsController,
     PurchaseInvoicesController,
+    PurchaseReturnsController,
     OpenItemsController,
   ],
   providers: [

@@ -47,6 +47,9 @@ export interface GoodsReceiptRepository {
   /** Version-guarded write of the lines' invoiced quantities. */
   updateInvoiced(tx: Tx, receipt: GoodsReceipt): Promise<boolean>;
 
+  /** Version-guarded write of the lines' returned quantities. */
+  updateReturned(tx: Tx, receipt: GoodsReceipt): Promise<boolean>;
+
   findById(tx: Tx, companyId: string, id: string): Promise<GoodsReceiptListRow | null>;
   list(tx: Tx, companyId: string, filter: ListGoodsReceiptsFilter): Promise<GoodsReceiptListRow[]>;
 }

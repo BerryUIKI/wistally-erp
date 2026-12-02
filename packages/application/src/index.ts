@@ -22,3 +22,4 @@ export * from './party/parties.js';
 export * from './purchasing/invoices.js';
 export * from './purchasing/orders.js';
 export * from './purchasing/receipts.js';
+export * from './purchasing/returns.js';

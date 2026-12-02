@@ -267,6 +267,7 @@ the overrides themselves arrive with the modules that expose those settings.
 |---|---|---|---|---|
 | 1 | Goods receipt (accrual mode) | Inventory | AP — goods received not invoiced | Net to inventory, tax to pending input VAT, gross to AP |
 | 1b | | Input VAT (pending certification) | | Tax amount |
+| 1c | Purchase return | AP — goods received not invoiced | Inventory and pending input VAT | Net to inventory, tax to pending input VAT |
 | 2 | Purchase invoice (reverse the accrual) | AP — goods received not invoiced | AP — supplier | Full gross |
 | 2b | Purchase price variance | Inventory (or reverse) | AP — supplier (or reverse) | Invoice net − accrued net |
 | 3 | Purchase invoice (direct mode) | Inventory + input VAT | AP — supplier | Rules 1 and 2 combined |
@@ -600,6 +601,7 @@ Recording weak points honestly prevents them from later appearing as "surprises"
 |---|---|---|
 | Cost restoration on cross-period reversal | Reversal uses the original cost, but the current average has moved, so inventory value can go negative | Clamp to zero plus an audit record; a proper fix is the cost-layer model in phase two |
 | FX gain/loss on cross-currency settlement | Not supported in the MVP | Phase two |
+| Returning goods that were invoiced | A return may only draw on quantities that are neither invoiced nor already returned; the supplier credit note an invoiced return implies is not modelled | Reverse the invoice first, which is what the guard message says; credit notes come with M5 |
 | Invoicing without a receipt (direct mode) | Not supported: an invoice must draw on a posted goods receipt, so rule 3 of [§5.3](#53-posting-rules) is unused | Add when suppliers invoice before delivery |
 | Over-receipt tolerance | Fixed at zero: a receipt beyond the ordered quantity is rejected. The invariant in [02 §4.5](02-domain-model.md#45-purchasing) calls for a configurable tolerance | A company setting, added when returns land |
 | Freight and duty allocation into inventory cost | Not supported: a receipt books the item price only, and an invoice's difference goes to the price-variance line | Phase two: a cost allocation document |
