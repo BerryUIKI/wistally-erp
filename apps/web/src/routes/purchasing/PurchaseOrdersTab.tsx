@@ -2,11 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ItemView, PartyView, PurchaseOrderView, WarehouseView } from '@wistally/contracts';
 import { useState } from 'react';
 
+import { DocumentStatusBadge } from '../../components/DocumentStatusBadge';
 import { Spinner } from '../../components/Spinner';
 import { ApiError, apiFetch } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatMoney, trimZeros } from '../../lib/format';
-import { DocumentStatusBadge } from './DocumentStatusBadge';
 import { PurchaseOrderForm } from './PurchaseOrderForm';
 
 type OrderAction = 'submit' | 'approve' | 'cancel';

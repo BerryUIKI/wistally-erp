@@ -15,6 +15,7 @@ const NAV: readonly NavItem[] = [
   { to: '/catalog', label: 'Catalog', permission: 'catalog.item.view' },
   { to: '/inventory', label: 'Inventory', permission: 'inventory.balance.view' },
   { to: '/purchasing', label: 'Purchasing', permission: 'purchasing.order.view' },
+  { to: '/sales', label: 'Sales', permission: 'sales.order.view' },
   { to: '/accounting', label: 'Accounting', permission: 'accounting.account.view' },
   { to: '/partners', label: 'Partners', permission: 'party.partner.view' },
   { to: '/warehouses', label: 'Warehouses', permission: 'org.warehouse.view' },

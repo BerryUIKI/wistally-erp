@@ -10,7 +10,7 @@ import type {
 import { OpenItem as OpenItemModel } from '@wistally/domain';
 import type { Tx } from '@wistally/kernel';
 import { Money } from '@wistally/kernel';
-import { type SQL, and, asc, desc, eq } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import type { Database } from '../client.js';
 import { openItems } from '../schema/arap.js';
@@ -130,6 +130,29 @@ export class DrizzleOpenItemRepository implements OpenItemRepository {
       partyCode: row.partyCode,
       partyName: row.partyName,
     }));
+  }
+
+  async sumOutstanding(
+    tx: Tx,
+    companyId: string,
+    partyId: string,
+    type: OpenItemType,
+    currency: string,
+  ): Promise<Money> {
+    const [row] = await asDb(tx)
+      .select({
+        total: sql<string>`coalesce(sum(${openItems.remainingAmount}), 0)`,
+      })
+      .from(openItems)
+      .where(
+        and(
+          eq(openItems.companyId, companyId),
+          eq(openItems.partyId, partyId),
+          eq(openItems.type, type),
+          eq(openItems.currency, currency),
+        ),
+      );
+    return Money.fromString(String(row?.total ?? '0'), currency);
   }
 
   async deleteBySource(

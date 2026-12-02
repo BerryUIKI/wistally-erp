@@ -8,6 +8,7 @@ import { AccountingPage } from './routes/accounting/AccountingPage';
 import { CatalogPage } from './routes/catalog/CatalogPage';
 import { InventoryPage } from './routes/inventory/InventoryPage';
 import { PurchasingPage } from './routes/purchasing/PurchasingPage';
+import { SalesPage } from './routes/sales/SalesPage';
 
 const rootRoute = createRootRoute({ component: AppShell });
 
@@ -53,6 +54,12 @@ const purchasingRoute = createRoute({
   component: PurchasingPage,
 });
 
+const salesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sales',
+  component: SalesPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   warehousesRoute,
@@ -61,6 +68,7 @@ const routeTree = rootRoute.addChildren([
   inventoryRoute,
   accountingRoute,
   purchasingRoute,
+  salesRoute,
 ]);
 
 export const router = createRouter({ routeTree });

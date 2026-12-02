@@ -23,6 +23,8 @@ import { GoodsReceiptsController } from './modules/purchasing/goods-receipts.con
 import { PurchaseInvoicesController } from './modules/purchasing/purchase-invoices.controller.js';
 import { PurchaseOrdersController } from './modules/purchasing/purchase-orders.controller.js';
 import { PurchaseReturnsController } from './modules/purchasing/purchase-returns.controller.js';
+import { DeliveriesController } from './modules/sales/deliveries.controller.js';
+import { SalesOrdersController } from './modules/sales/sales-orders.controller.js';
 
 @Module({
   imports: [InfrastructureModule],
@@ -45,6 +47,8 @@ import { PurchaseReturnsController } from './modules/purchasing/purchase-returns
     GoodsReceiptsController,
     PurchaseInvoicesController,
     PurchaseReturnsController,
+    SalesOrdersController,
+    DeliveriesController,
     OpenItemsController,
   ],
   providers: [

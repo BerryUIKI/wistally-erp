@@ -1,12 +1,12 @@
 import type { Result } from '@wistally/kernel';
 import { type Money, Quantity, failWith, isBusinessDate, ok } from '@wistally/kernel';
 
-import { lineAmounts, sumLineAmounts } from './amounts.js';
+import { lineAmounts, sumLineAmounts } from '../../platform/model/amounts.js';
 import {
   type DocumentStatus,
   type TransitionOutcome,
   requireTransition,
-} from './document-status.js';
+} from '../../platform/model/document-status.js';
 import type { PurchaseOrder } from './purchase-order.js';
 
 const MAX_LINES = 200;

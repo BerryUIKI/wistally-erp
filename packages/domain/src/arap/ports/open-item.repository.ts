@@ -1,4 +1,4 @@
-import type { Tx } from '@wistally/kernel';
+import type { Money, Tx } from '@wistally/kernel';
 
 import type {
   OpenItem,
@@ -32,6 +32,20 @@ export interface OpenItemRepository {
     sourceId: string,
   ): Promise<OpenItem | null>;
   list(tx: Tx, companyId: string, filter: ListOpenItemsFilter): Promise<OpenItemListRow[]>;
+
+  /**
+   * Sums what is still owed to or by a party, in one currency.
+   *
+   * The credit check reads this for receivables: it is the exposure the sales
+   * order would add to.
+   */
+  sumOutstanding(
+    tx: Tx,
+    companyId: string,
+    partyId: string,
+    type: OpenItemType,
+    currency: string,
+  ): Promise<Money>;
 
   /**
    * Removes the item a reversed document opened.
