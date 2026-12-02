@@ -20,6 +20,7 @@ export * from './repositories/party.repository.js';
 export * from './repositories/period.repository.js';
 export * from './repositories/purchase-invoice.repository.js';
 export * from './repositories/purchase-order.repository.js';
+export * from './repositories/purchase-return.repository.js';
 export * from './repositories/session.repository.js';
 export * from './repositories/stock-transfer.repository.js';
 export * from './repositories/stocktake.repository.js';

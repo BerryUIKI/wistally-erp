@@ -44,6 +44,8 @@ export * from './purchasing/model/document-status.js';
 export * from './purchasing/model/goods-receipt.js';
 export * from './purchasing/model/purchase-invoice.js';
 export * from './purchasing/model/purchase-order.js';
+export * from './purchasing/model/purchase-return.js';
 export * from './purchasing/ports/goods-receipt.repository.js';
 export * from './purchasing/ports/purchase-invoice.repository.js';
 export * from './purchasing/ports/purchase-order.repository.js';
+export * from './purchasing/ports/purchase-return.repository.js';

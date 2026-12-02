@@ -159,6 +159,10 @@ export const goodsReceiptLineViewSchema = z.object({
   invoicedQuantity: z.string(),
   /** Received minus invoiced; what an invoice can still draw on. */
   remainingToInvoice: z.string(),
+  /** How much of this line is already returned to the supplier. */
+  returnedQuantity: z.string(),
+  /** Received minus invoiced minus returned; what a return can still take. */
+  remainingToReturn: z.string(),
 });
 
 export type GoodsReceiptLineView = z.infer<typeof goodsReceiptLineViewSchema>;
@@ -304,3 +308,82 @@ export const reverseDocumentRequestSchema = z.object({
 });
 
 export type ReverseDocumentRequest = z.infer<typeof reverseDocumentRequestSchema>;
+
+// —— Purchase returns ——————————————————————————————————————————
+
+export const purchaseReturnLineRequestSchema = z.object({
+  goodsReceiptLineId: z.string().uuid(),
+  quantity: positiveQuantity,
+});
+
+export type PurchaseReturnLineRequest = z.infer<typeof purchaseReturnLineRequestSchema>;
+
+export const createPurchaseReturnRequestSchema = z.object({
+  goodsReceiptId: z.string().uuid(),
+  returnDate: businessDate,
+  note: note.optional(),
+  lines: z
+    .array(purchaseReturnLineRequestSchema)
+    .min(1, 'Return at least one line')
+    .max(200, 'A return holds at most 200 lines'),
+});
+
+export type CreatePurchaseReturnRequest = z.infer<typeof createPurchaseReturnRequestSchema>;
+
+export const purchaseReturnLineViewSchema = z.object({
+  id: z.string().uuid(),
+  lineNo: z.number(),
+  goodsReceiptLineId: z.string().uuid(),
+  purchaseOrderLineId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  itemSku: z.string(),
+  itemName: z.string(),
+  baseUomCode: z.string(),
+  quantity: z.string(),
+  unitPrice: z.string(),
+  taxRate: z.string(),
+  netAmount: z.string(),
+  taxAmount: z.string(),
+  grossAmount: z.string(),
+});
+
+export type PurchaseReturnLineView = z.infer<typeof purchaseReturnLineViewSchema>;
+
+export const purchaseReturnViewSchema = z.object({
+  id: z.string().uuid(),
+  docNo: z.string(),
+  goodsReceiptId: z.string().uuid(),
+  receiptDocNo: z.string(),
+  purchaseOrderId: z.string().uuid(),
+  supplierPartyId: z.string().uuid(),
+  supplierCode: z.string(),
+  supplierName: z.string(),
+  warehouseId: z.string().uuid(),
+  warehouseCode: z.string(),
+  warehouseName: z.string(),
+  returnDate: z.string(),
+  status: documentStatusSchema,
+  currency: z.string(),
+  netAmount: z.string(),
+  taxAmount: z.string(),
+  grossAmount: z.string(),
+  note: z.string().nullable(),
+  lines: z.array(purchaseReturnLineViewSchema),
+  postedAt: z.string().nullable(),
+  postedBy: z.string().nullable(),
+  createdAt: z.string(),
+  createdBy: z.string().uuid(),
+  updatedAt: z.string(),
+  version: z.number(),
+});
+
+export type PurchaseReturnView = z.infer<typeof purchaseReturnViewSchema>;
+
+export const listPurchaseReturnsQuerySchema = z.object({
+  status: documentStatusSchema.optional(),
+  goodsReceiptId: z.string().uuid().optional(),
+  supplierPartyId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+export type ListPurchaseReturnsQuery = z.infer<typeof listPurchaseReturnsQuerySchema>;

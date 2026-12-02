@@ -44,6 +44,7 @@ function toLineProps(row: LineRow, currency: string): GoodsReceiptLineProps {
     taxAmount: Money.fromString(row.taxAmount, currency),
     grossAmount: Money.fromString(row.grossAmount, currency),
     invoicedQuantity: Quantity.fromString(row.invoicedQty),
+    returnedQuantity: Quantity.fromString(row.returnedQty),
   };
 }
 
@@ -99,6 +100,7 @@ function lineValues(receipt: GoodsReceipt) {
     taxAmount: line.taxAmount.toStorageString(),
     grossAmount: line.grossAmount.toStorageString(),
     invoicedQty: line.invoicedQuantity.toStorageString(),
+    returnedQty: line.returnedQuantity.toStorageString(),
   }));
 }
 
@@ -142,6 +144,7 @@ async function labeledLines(
       taxAmount: goodsReceiptLines.taxAmount,
       grossAmount: goodsReceiptLines.grossAmount,
       invoicedQty: goodsReceiptLines.invoicedQty,
+      returnedQty: goodsReceiptLines.returnedQty,
       itemSku: items.sku,
       itemName: items.name,
       baseUomCode: uoms.code,
@@ -314,6 +317,35 @@ export class DrizzleGoodsReceiptRepository implements GoodsReceiptRepository {
       await db
         .update(goodsReceiptLines)
         .set({ invoicedQty: line.invoicedQuantity.toStorageString() })
+        .where(eq(goodsReceiptLines.id, line.id));
+    }
+    return true;
+  }
+
+  async updateReturned(tx: Tx, receipt: GoodsReceipt): Promise<boolean> {
+    const db = asDb(tx);
+    const props = receipt.snapshot;
+    const [result] = await db
+      .update(goodsReceipts)
+      .set({
+        updatedAt: props.updatedAt,
+        updatedBy: props.updatedBy,
+        version: props.version,
+      })
+      .where(
+        and(
+          eq(goodsReceipts.id, props.id),
+          eq(goodsReceipts.companyId, props.companyId),
+          eq(goodsReceipts.version, props.version - 1),
+        ),
+      );
+    if (result.affectedRows === 0) {
+      return false;
+    }
+    for (const line of props.lines) {
+      await db
+        .update(goodsReceiptLines)
+        .set({ returnedQty: line.returnedQuantity.toStorageString() })
         .where(eq(goodsReceiptLines.id, line.id));
     }
     return true;

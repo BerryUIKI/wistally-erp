@@ -27,6 +27,8 @@ export interface GoodsReceiptLineProps {
   readonly grossAmount: Money;
   /** How much of this line has already been invoiced. Materialized for checks. */
   readonly invoicedQuantity: Quantity;
+  /** How much of this line has been returned to the supplier. */
+  readonly returnedQuantity: Quantity;
 }
 
 export interface GoodsReceiptProps {
@@ -187,6 +189,7 @@ export class GoodsReceipt {
         taxAmount: amounts.value.tax,
         grossAmount: amounts.value.gross,
         invoicedQuantity: Quantity.zero(),
+        returnedQuantity: Quantity.zero(),
       });
     }
 
@@ -266,6 +269,7 @@ export class GoodsReceipt {
       id: input.lineIds[index] as string,
       goodsReceiptId: input.id,
       invoicedQuantity: Quantity.zero(),
+      returnedQuantity: Quantity.zero(),
     }));
 
     return ok(
@@ -391,6 +395,76 @@ export class GoodsReceipt {
 
   lineById(lineId: string): GoodsReceiptLineProps | null {
     return this.props.lines.find((line) => line.id === lineId) ?? null;
+  }
+
+  /**
+   * Adds returned quantities to the lines when goods go back to the supplier.
+   *
+   * A return draws on what is neither invoiced nor already returned: the
+   * invoice path owns its quantities, so goods that were invoiced are reversed
+   * through the invoice first.
+   */
+  recordReturn(
+    lines: readonly { readonly lineId: string; readonly quantity: Quantity }[],
+    input: { readonly actorId: string; readonly now: Date },
+  ): Result<GoodsReceipt> {
+    if (this.props.status !== 'posted') {
+      return failWith('PURCHASING.RECEIPT_NOT_POSTED', 'Only a posted receipt can be returned', {
+        status: this.props.status,
+      });
+    }
+
+    const byLine = new Map<string, Quantity>();
+    for (const line of lines) {
+      if (line.quantity.isZero() || line.quantity.isNegative()) {
+        return failWith('PURCHASING.INVALID_QUANTITY', 'A returned quantity must be positive');
+      }
+      if (!this.props.lines.some((candidate) => candidate.id === line.lineId)) {
+        return failWith('PURCHASING.RECEIPT_LINE_NOT_FOUND', 'That line is not on this receipt', {
+          lineId: line.lineId,
+        });
+      }
+      byLine.set(line.lineId, (byLine.get(line.lineId) ?? Quantity.zero()).add(line.quantity));
+    }
+
+    const updated: GoodsReceiptLineProps[] = [];
+    for (const line of this.props.lines) {
+      const extra = byLine.get(line.id);
+      if (extra === undefined) {
+        updated.push(line);
+        continue;
+      }
+      const returned = line.returnedQuantity.add(extra);
+      if (returned.compare(this.outstandingToReturn(line)) > 0) {
+        return failWith(
+          'PURCHASING.OVER_RETURN',
+          'Returned quantity cannot exceed what is neither invoiced nor already returned',
+          {
+            lineId: line.id,
+            itemId: line.itemId,
+            returnable: this.outstandingToReturn(line).toStorageString(),
+            requested: extra.toStorageString(),
+          },
+        );
+      }
+      updated.push({ ...line, returnedQuantity: returned });
+    }
+
+    return ok(
+      new GoodsReceipt({
+        ...this.props,
+        lines: updated,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
+  }
+
+  /** Received minus invoiced minus already returned. Never negative. */
+  outstandingToReturn(line: GoodsReceiptLineProps): Quantity {
+    const remaining = line.quantity.sub(line.invoicedQuantity).sub(line.returnedQuantity);
+    return remaining.isNegative() ? Quantity.zero() : remaining;
   }
 
   /** Received minus already invoiced. Never negative. */

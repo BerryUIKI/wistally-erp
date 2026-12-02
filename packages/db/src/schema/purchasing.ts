@@ -184,6 +184,7 @@ export const goodsReceiptLines = mysqlTable(
     taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull(),
     grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
     invoicedQty: decimal('invoiced_qty', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    returnedQty: decimal('returned_qty', { precision: 19, scale: 6 }).notNull().default('0.000000'),
   },
   (table) => [
     uniqueIndex('uq_goods_receipt_lines_no').on(table.goodsReceiptId, table.lineNo),
@@ -201,6 +202,10 @@ export const goodsReceiptLines = mysqlTable(
     check(
       'ck_goods_receipt_lines_invoiced',
       sql`${table.invoicedQty} >= 0 and ${table.invoicedQty} <= ${table.quantity}`,
+    ),
+    check(
+      'ck_goods_receipt_lines_returned',
+      sql`${table.returnedQty} >= 0 and ${table.invoicedQty} + ${table.returnedQty} <= ${table.quantity}`,
     ),
   ],
 );
@@ -307,6 +312,110 @@ export const purchaseInvoiceLines = mysqlTable(
     check('ck_purchase_invoice_lines_price', sql`${table.unitPrice} >= 0`),
     check(
       'ck_purchase_invoice_lines_tax_rate',
+      sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`,
+    ),
+  ],
+);
+
+/**
+ * Goods going back to the supplier, drawn on a posted receipt.
+ *
+ * A return never touches the invoice path: it is limited to what is neither
+ * invoiced nor already returned, and posting takes the accrual back out at the
+ * receipt's cost.
+ */
+export const purchaseReturns = mysqlTable(
+  'purchase_returns',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    docNo: varchar('doc_no', { length: 32 }).notNull(),
+    goodsReceiptId: char('goods_receipt_id', { length: 36 })
+      .notNull()
+      .references(() => goodsReceipts.id),
+    purchaseOrderId: char('purchase_order_id', { length: 36 })
+      .notNull()
+      .references(() => purchaseOrders.id),
+    supplierPartyId: char('supplier_party_id', { length: 36 })
+      .notNull()
+      .references(() => parties.id),
+    warehouseId: char('warehouse_id', { length: 36 })
+      .notNull()
+      .references(() => warehouses.id),
+    returnDate: date('return_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 16 }).notNull().default('draft'),
+    currency: char('currency', { length: 3 }).notNull(),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    note: varchar('note', { length: 200 }),
+    postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
+    postedBy: char('posted_by', { length: 36 }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('uq_purchase_returns_company_doc').on(table.companyId, table.docNo),
+    index('idx_purchase_returns_company_date').on(table.companyId, table.returnDate),
+    index('idx_purchase_returns_company_receipt').on(table.companyId, table.goodsReceiptId),
+    index('idx_purchase_returns_company_status').on(table.companyId, table.status),
+    check(
+      'ck_purchase_returns_status',
+      sql`${table.status} in ('draft','submitted','approved','posted','cancelled','reversed')`,
+    ),
+    check(
+      'ck_purchase_returns_amounts',
+      sql`${table.netAmount} >= 0 and ${table.taxAmount} >= 0 and ${table.grossAmount} >= 0`,
+    ),
+  ],
+);
+
+export const purchaseReturnLines = mysqlTable(
+  'purchase_return_lines',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    purchaseReturnId: char('purchase_return_id', { length: 36 }).notNull(),
+    goodsReceiptLineId: char('goods_receipt_line_id', { length: 36 }).notNull(),
+    purchaseOrderLineId: char('purchase_order_line_id', { length: 36 }).notNull(),
+    itemId: char('item_id', { length: 36 })
+      .notNull()
+      .references(() => items.id),
+    lineNo: int('line_no').notNull(),
+    quantity: decimal('quantity', { precision: 19, scale: 6 }).notNull(),
+    unitPrice: decimal('unit_price', { precision: 19, scale: 6 }).notNull(),
+    taxRate: decimal('tax_rate', { precision: 7, scale: 6 }).notNull().default('0.000000'),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull(),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull(),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_purchase_return_lines_no').on(table.purchaseReturnId, table.lineNo),
+    // Named by hand: the generated names run past MySQL's 64-character limit.
+    foreignKey({
+      name: 'fk_purchase_return_lines_return',
+      columns: [table.purchaseReturnId],
+      foreignColumns: [purchaseReturns.id],
+    }),
+    foreignKey({
+      name: 'fk_purchase_return_lines_receipt_line',
+      columns: [table.goodsReceiptLineId],
+      foreignColumns: [goodsReceiptLines.id],
+    }),
+    foreignKey({
+      name: 'fk_purchase_return_lines_order_line',
+      columns: [table.purchaseOrderLineId],
+      foreignColumns: [purchaseOrderLines.id],
+    }),
+    index('idx_purchase_return_lines_receipt_line').on(table.goodsReceiptLineId),
+    index('idx_purchase_return_lines_company_item').on(table.companyId, table.itemId),
+    check('ck_purchase_return_lines_quantity', sql`${table.quantity} > 0`),
+    check('ck_purchase_return_lines_price', sql`${table.unitPrice} >= 0`),
+    check(
+      'ck_purchase_return_lines_tax_rate',
       sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`,
     ),
   ],

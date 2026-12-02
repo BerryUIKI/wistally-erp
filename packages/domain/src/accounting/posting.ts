@@ -10,6 +10,7 @@ export const POSTING_EVENT_TYPES = [
   'salesReturn',
   'goodsReceipt',
   'purchaseInvoice',
+  'purchaseReturn',
   'receipt',
   'payment',
   'stocktakeShortage',
@@ -72,6 +73,12 @@ export interface PurchaseInvoiceEvent extends BaseEvent {
   readonly accruedTax?: Money | undefined;
 }
 
+export interface PurchaseReturnEvent extends BaseEvent {
+  readonly type: 'purchaseReturn';
+  readonly net: Money;
+  readonly tax: Money;
+}
+
 export interface ReceiptEvent extends BaseEvent {
   readonly type: 'receipt';
   readonly amount: Money;
@@ -114,6 +121,7 @@ export type PostingEvent =
   | SalesReturnEvent
   | GoodsReceiptEvent
   | PurchaseInvoiceEvent
+  | PurchaseReturnEvent
   | ReceiptEvent
   | PaymentEvent
   | StocktakeShortageEvent
@@ -284,6 +292,25 @@ const purchaseInvoiceRule: PostingRule = {
   },
 };
 
+const purchaseReturnRule: PostingRule = {
+  eventType: 'purchaseReturn',
+  build: (event) => {
+    if (event.type !== 'purchaseReturn') return wrongEvent('purchaseReturn', event);
+    const checked = requireNonNegative(event.net, event.tax);
+    if (!checked.ok) return checked;
+    const gross = add(event.net, event.tax);
+    if (!gross.ok) return gross;
+    // The mirror of rule 1: the accrual and the stock go back out together.
+    return ok(
+      collect(
+        line('grni.default', 'debit', gross.value),
+        line('inventory.default', 'credit', event.net),
+        line('vat.input.pending', 'credit', event.tax),
+      ),
+    );
+  },
+};
+
 const receiptRule: PostingRule = {
   eventType: 'receipt',
   build: (event) => {
@@ -392,6 +419,7 @@ export const POSTING_RULES: Readonly<Record<PostingEventType, PostingRule>> = {
   salesReturn: salesReturnRule,
   goodsReceipt: goodsReceiptRule,
   purchaseInvoice: purchaseInvoiceRule,
+  purchaseReturn: purchaseReturnRule,
   receipt: receiptRule,
   payment: paymentRule,
   stocktakeShortage: stocktakeShortageRule,
