@@ -1,5 +1,5 @@
 import type { Result } from '@wistally/kernel';
-import { Money, type Quantity, failWith, isBusinessDate, ok } from '@wistally/kernel';
+import { Money, Quantity, failWith, isBusinessDate, ok } from '@wistally/kernel';
 
 import { lineAmounts, sumLineAmounts } from '../../platform/model/amounts.js';
 import {
@@ -29,6 +29,8 @@ export interface DeliveryLineProps {
   readonly unitCost: Money | null;
   /** Issue value of this line; null until the delivery posts. */
   readonly costAmount: Money | null;
+  /** How much of this line has already been invoiced. Materialized for checks. */
+  readonly invoicedQuantity: Quantity;
 }
 
 export interface DeliveryProps {
@@ -82,6 +84,11 @@ export interface DeliveryCost {
   readonly lineId: string;
   readonly unitCost: Money;
   readonly costAmount: Money;
+}
+
+export interface InvoicedQuantity {
+  readonly lineId: string;
+  readonly quantity: Quantity;
 }
 
 interface DeliveryInput {
@@ -187,6 +194,7 @@ export class Delivery {
         grossAmount: amounts.value.gross,
         unitCost: null,
         costAmount: null,
+        invoicedQuantity: Quantity.zero(),
       });
     }
 
@@ -299,6 +307,74 @@ export class Delivery {
   /** Marks the original reversed once its reversal has posted. */
   markReversed(input: DeliveryInput): Result<Delivery> {
     return this.moveTo('reversed', input);
+  }
+
+  /**
+   * Adds invoiced quantities to the lines, refusing anything beyond what was
+   * delivered. The caller holds the delivery row lock for the whole posting.
+   */
+  recordInvoice(invoices: readonly InvoicedQuantity[], input: DeliveryInput): Result<Delivery> {
+    if (this.props.status !== 'posted') {
+      return failWith('SALES.DELIVERY_NOT_POSTED', 'Only a posted delivery can be invoiced', {
+        status: this.props.status,
+      });
+    }
+
+    const byLine = new Map<string, Quantity>();
+    for (const invoice of invoices) {
+      if (invoice.quantity.isZero() || invoice.quantity.isNegative()) {
+        return failWith('SALES.INVALID_QUANTITY', 'An invoiced quantity must be positive');
+      }
+      if (!this.props.lines.some((line) => line.id === invoice.lineId)) {
+        return failWith('SALES.DELIVERY_LINE_NOT_FOUND', 'That line is not on this delivery', {
+          lineId: invoice.lineId,
+        });
+      }
+      byLine.set(
+        invoice.lineId,
+        (byLine.get(invoice.lineId) ?? Quantity.zero()).add(invoice.quantity),
+      );
+    }
+
+    const lines: DeliveryLineProps[] = [];
+    for (const line of this.props.lines) {
+      const extra = byLine.get(line.id);
+      if (extra === undefined) {
+        lines.push(line);
+        continue;
+      }
+      const invoiced = line.invoicedQuantity.add(extra);
+      if (invoiced.compare(line.quantity) > 0) {
+        return failWith(
+          'SALES.OVER_INVOICE',
+          'Invoiced quantity cannot exceed the delivered quantity',
+          {
+            lineId: line.id,
+            itemId: line.itemId,
+            delivered: line.quantity.toStorageString(),
+            alreadyInvoiced: line.invoicedQuantity.toStorageString(),
+            requested: extra.toStorageString(),
+          },
+        );
+      }
+      lines.push({ ...line, invoicedQuantity: invoiced });
+    }
+
+    return ok(
+      new Delivery({
+        ...this.props,
+        lines,
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
+  }
+
+  /** Delivered minus already invoiced. Never negative. */
+  outstandingToInvoice(line: DeliveryLineProps): Quantity {
+    const remaining = line.quantity.sub(line.invoicedQuantity);
+    return remaining.isNegative() ? Quantity.zero() : remaining;
   }
 
   lineById(lineId: string): DeliveryLineProps | null {

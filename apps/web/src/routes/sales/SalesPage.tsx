@@ -2,11 +2,13 @@ import { useState } from 'react';
 
 import { useAuth } from '../../lib/auth';
 import { DeliveriesTab } from './DeliveriesTab';
+import { SalesInvoicesTab } from './SalesInvoicesTab';
 import { SalesOrdersTab } from './SalesOrdersTab';
 
 const TABS = [
   { id: 'orders', label: 'Sales orders', permission: 'sales.order.view' },
   { id: 'deliveries', label: 'Deliveries', permission: 'sales.delivery.view' },
+  { id: 'invoices', label: 'Invoices', permission: 'sales.invoice.view' },
 ] as const;
 
 type TabId = (typeof TABS)[number]['id'];
@@ -47,6 +49,7 @@ export function SalesPage() {
 
       {current === 'orders' ? <SalesOrdersTab /> : null}
       {current === 'deliveries' ? <DeliveriesTab /> : null}
+      {current === 'invoices' ? <SalesInvoicesTab /> : null}
     </div>
   );
 }

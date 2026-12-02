@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { OpenItemView } from '@wistally/contracts';
+import { useState } from 'react';
 
 import { Spinner } from '../../components/Spinner';
 import { ApiError, apiFetch } from '../../lib/api';
@@ -10,22 +11,43 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+type OpenItemType = 'receivable' | 'payable';
+
 export function OpenItemsTab() {
+  const [type, setType] = useState<OpenItemType>('receivable');
   const items = useQuery({
-    queryKey: ['open-items', 'payable'],
-    queryFn: () => apiFetch<OpenItemView[]>('/arap/open-items?type=payable&limit=200'),
+    queryKey: ['open-items', type],
+    queryFn: () => apiFetch<OpenItemView[]>(`/arap/open-items?type=${type}&limit=200`),
   });
 
   const asOf = today();
   const unsettled = (items.data ?? []).filter((item) => item.status !== 'settled');
   const outstanding = sumDecimals(unsettled.map((item) => item.remainingAmount));
+  const receivable = type === 'receivable';
 
   return (
     <div className="space-y-6">
+      <div className="flex gap-2">
+        {(['receivable', 'payable'] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => setType(option)}
+            className={`rounded-md px-3 py-1.5 text-sm font-medium ${
+              type === option
+                ? 'bg-brand-50 text-brand-700'
+                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-700'
+            }`}
+          >
+            {option === 'receivable' ? 'Receivables' : 'Payables'}
+          </button>
+        ))}
+      </div>
+
       <p className="text-sm text-slate-500">
-        Payables opened by posted invoices. Payments and allocations arrive with the AR/AP
-        milestone; until then an item stays whole, and its remaining amount is what the supplier is
-        owed.
+        {receivable
+          ? 'Receivables opened by posted sales invoices. Receipts and allocations arrive with the AR/AP milestone; until then an item stays whole, and its remaining amount is what the customer owes.'
+          : 'Payables opened by posted purchase invoices. Payments and allocations arrive with the AR/AP milestone; until then an item stays whole, and its remaining amount is what the supplier is owed.'}
       </p>
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -39,13 +61,15 @@ export function OpenItemsTab() {
           </p>
         ) : items.data.length === 0 ? (
           <p className="p-6 text-sm text-slate-500">
-            No payables yet. Post a purchase invoice to open one.
+            {receivable
+              ? 'No receivables yet. Post a sales invoice to open one.'
+              : 'No payables yet. Post a purchase invoice to open one.'}
           </p>
         ) : (
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="px-5 py-3 font-medium">Supplier</th>
+                <th className="px-5 py-3 font-medium">{receivable ? 'Customer' : 'Supplier'}</th>
                 <th className="px-5 py-3 font-medium">Document</th>
                 <th className="px-5 py-3 font-medium">Invoice date</th>
                 <th className="px-5 py-3 font-medium">Due</th>

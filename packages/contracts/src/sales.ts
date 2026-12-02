@@ -172,6 +172,10 @@ export const deliveryLineViewSchema = z.object({
   unitCost: z.string().nullable(),
   /** Issue value of this line; null until the delivery posts. */
   costAmount: z.string().nullable(),
+  /** How much of this line is already invoiced. */
+  invoicedQuantity: z.string(),
+  /** Delivered minus invoiced; what an invoice can still draw on. */
+  remainingToInvoice: z.string(),
 });
 
 export type DeliveryLineView = z.infer<typeof deliveryLineViewSchema>;
@@ -215,3 +219,86 @@ export const listDeliveriesQuerySchema = z.object({
 });
 
 export type ListDeliveriesQuery = z.infer<typeof listDeliveriesQuerySchema>;
+
+// —— Sales invoices ———————————————————————————————————————————
+
+export const salesInvoiceLineRequestSchema = z.object({
+  deliveryLineId: z.string().uuid(),
+  quantity: positiveQuantity,
+  /** Tax exclusive; may differ from the delivery's price. */
+  unitPrice: amount,
+  taxRate,
+});
+
+export type SalesInvoiceLineRequest = z.infer<typeof salesInvoiceLineRequestSchema>;
+
+export const createSalesInvoiceRequestSchema = z.object({
+  deliveryId: z.string().uuid(),
+  invoiceDate: businessDate,
+  /** Defaults to the invoice date plus the customer's payment terms. */
+  dueDate: businessDate.optional(),
+  note: note.optional(),
+  lines: z
+    .array(salesInvoiceLineRequestSchema)
+    .min(1, 'Add at least one line')
+    .max(200, 'An invoice holds at most 200 lines'),
+});
+
+export type CreateSalesInvoiceRequest = z.infer<typeof createSalesInvoiceRequestSchema>;
+
+export const salesInvoiceLineViewSchema = z.object({
+  id: z.string().uuid(),
+  lineNo: z.number(),
+  deliveryLineId: z.string().uuid(),
+  salesOrderLineId: z.string().uuid(),
+  itemId: z.string().uuid(),
+  itemSku: z.string(),
+  itemName: z.string(),
+  baseUomCode: z.string(),
+  quantity: z.string(),
+  unitPrice: z.string(),
+  taxRate: z.string(),
+  netAmount: z.string(),
+  taxAmount: z.string(),
+  grossAmount: z.string(),
+});
+
+export type SalesInvoiceLineView = z.infer<typeof salesInvoiceLineViewSchema>;
+
+export const salesInvoiceViewSchema = z.object({
+  id: z.string().uuid(),
+  docNo: z.string(),
+  deliveryId: z.string().uuid(),
+  deliveryDocNo: z.string(),
+  salesOrderId: z.string().uuid(),
+  orderDocNo: z.string(),
+  customerPartyId: z.string().uuid(),
+  customerCode: z.string(),
+  customerName: z.string(),
+  invoiceDate: z.string(),
+  dueDate: z.string(),
+  status: documentStatusSchema,
+  currency: z.string(),
+  netAmount: z.string(),
+  taxAmount: z.string(),
+  grossAmount: z.string(),
+  note: z.string().nullable(),
+  lines: z.array(salesInvoiceLineViewSchema),
+  postedAt: z.string().nullable(),
+  postedBy: z.string().nullable(),
+  createdAt: z.string(),
+  createdBy: z.string().uuid(),
+  updatedAt: z.string(),
+  version: z.number(),
+});
+
+export type SalesInvoiceView = z.infer<typeof salesInvoiceViewSchema>;
+
+export const listSalesInvoicesQuerySchema = z.object({
+  status: documentStatusSchema.optional(),
+  deliveryId: z.string().uuid().optional(),
+  customerPartyId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+export type ListSalesInvoicesQuery = z.infer<typeof listSalesInvoicesQuerySchema>;

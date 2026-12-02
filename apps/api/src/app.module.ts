@@ -24,6 +24,7 @@ import { PurchaseInvoicesController } from './modules/purchasing/purchase-invoic
 import { PurchaseOrdersController } from './modules/purchasing/purchase-orders.controller.js';
 import { PurchaseReturnsController } from './modules/purchasing/purchase-returns.controller.js';
 import { DeliveriesController } from './modules/sales/deliveries.controller.js';
+import { SalesInvoicesController } from './modules/sales/sales-invoices.controller.js';
 import { SalesOrdersController } from './modules/sales/sales-orders.controller.js';
 
 @Module({
@@ -49,6 +50,7 @@ import { SalesOrdersController } from './modules/sales/sales-orders.controller.j
     PurchaseReturnsController,
     SalesOrdersController,
     DeliveriesController,
+    SalesInvoicesController,
     OpenItemsController,
   ],
   providers: [

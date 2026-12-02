@@ -168,7 +168,7 @@ of the project.**
 **Acceptance criteria**
 
 - [x] Shipment reduces stock and transfers cost at the moving weighted average
-- [ ] Invoicing increases receivables; revenue and output tax are correct
+- [x] Invoicing increases receivables; revenue and output tax are correct
 - [x] Exceeding the credit limit warns or blocks according to configuration
 - [ ] Returns reverse both stock and entries
 
@@ -323,7 +323,7 @@ get used.
 | M1 Master data + stock | Week 5 | — | ✅ |
 | M2 Accounting core | Week 8 | — | ✅ chart of accounts, journal entries, posting engine, financial reports, period close |
 | M3 Purchasing | Week 10 | — | ✅ orders, receipts, invoices, returns, payables open items and document reversal |
-| M4 Sales | Week 12 | — | ⏳ sales orders and deliveries; invoices, returns and receipts not built |
+| M4 Sales | Week 12 | — | ⏳ sales orders, deliveries and sales invoices; returns and receipts not built |
 | M5 AR/AP + reports | Week 14 | — | ⬜ |
 | M6 Delivery hardening | Week 16 | — | ⬜ |
 
