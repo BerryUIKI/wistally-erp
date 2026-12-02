@@ -140,6 +140,8 @@ entity. Unified, receivables and payables can be netted per party.
 - Credit check: `outstanding + this order's gross ≤ credit limit`; on breach, warn or block per configuration.
 - Selling below the floor price warns or blocks per configuration.
 - Once shipped, an order line's quantity and price cannot change.
+- Returned quantity ≤ invoiced quantity − already returned: a return reverses revenue the invoice recognized.
+  An uninvoiced delivery is corrected by reversing the delivery as a whole, not line by line.
 
 ### 4.7 Inventory
 

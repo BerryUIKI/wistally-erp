@@ -11,6 +11,7 @@ import { SalesInvoice as SalesInvoiceModel } from '@wistally/domain';
 import type { Tx } from '@wistally/kernel';
 import { Money, Quantity } from '@wistally/kernel';
 import { type SQL, and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/mysql-core';
 
 import type { Database } from '../client.js';
 import { items, uoms } from '../schema/catalog.js';
@@ -176,6 +177,7 @@ async function loadInvoices(
   conditions: readonly SQL[],
   limit: number,
 ): Promise<SalesInvoiceListRow[]> {
+  const originals = alias(salesInvoices, 'reversed_invoice');
   const headers = await db
     .select({
       invoice: salesInvoices,
@@ -183,11 +185,13 @@ async function loadInvoices(
       orderDocNo: salesOrders.docNo,
       customerCode: parties.code,
       customerName: parties.name,
+      reversalOfDocNo: originals.docNo,
     })
     .from(salesInvoices)
     .innerJoin(deliveries, eq(deliveries.id, salesInvoices.deliveryId))
     .innerJoin(salesOrders, eq(salesOrders.id, salesInvoices.salesOrderId))
     .innerJoin(parties, eq(parties.id, salesInvoices.customerPartyId))
+    .leftJoin(originals, eq(originals.id, salesInvoices.reversalOfId))
     .where(and(...conditions))
     .orderBy(desc(salesInvoices.invoiceDate), desc(salesInvoices.createdAt), desc(salesInvoices.id))
     .limit(limit);
@@ -211,6 +215,7 @@ async function loadInvoices(
       orderDocNo: header.orderDocNo,
       customerCode: header.customerCode,
       customerName: header.customerName,
+      reversalOfDocNo: header.reversalOfDocNo,
       lines: lineRows,
     };
   });
@@ -231,6 +236,7 @@ export class DrizzleSalesInvoiceRepository implements SalesInvoiceRepository {
       invoiceDate: props.invoiceDate,
       dueDate: props.dueDate,
       currency: props.currency,
+      reversalOfId: props.reversalOfId,
       ...headerValues(invoice),
       createdAt: props.createdAt,
       createdBy: props.createdBy,

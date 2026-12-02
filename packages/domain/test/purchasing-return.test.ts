@@ -178,6 +178,14 @@ describe('purchase return', () => {
     expect(over.ok).toBe(false);
     if (over.ok) return;
     expect(over.error.code).toBe('PURCHASING.OVER_RETURN');
+
+    const rest = first.value.recordReturn([{ lineId, quantity: quantity('2') }], {
+      actorId: base.actorId,
+      now: new Date(),
+    });
+    expect(rest.ok).toBe(true);
+    if (!rest.ok) return;
+    expect(rest.value.snapshot.lines[0]?.returnedQuantity.toStorageString()).toBe('6.000000');
   });
 
   it('reverses the receipt rule: GRNI and pending VAT out, inventory out', () => {

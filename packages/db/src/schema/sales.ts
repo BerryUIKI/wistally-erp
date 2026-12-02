@@ -194,6 +194,7 @@ export const deliveryLines = mysqlTable(
     unitCost: decimal('unit_cost', { precision: 19, scale: 6 }),
     costAmount: decimal('cost_amount', { precision: 19, scale: 6 }),
     invoicedQty: decimal('invoiced_qty', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    returnedQty: decimal('returned_qty', { precision: 19, scale: 6 }).notNull().default('0.000000'),
   },
   (table) => [
     uniqueIndex('uq_delivery_lines_no').on(table.deliveryId, table.lineNo),
@@ -206,6 +207,10 @@ export const deliveryLines = mysqlTable(
     check(
       'ck_delivery_lines_invoiced',
       sql`${table.invoicedQty} >= 0 and ${table.invoicedQty} <= ${table.quantity}`,
+    ),
+    check(
+      'ck_delivery_lines_returned',
+      sql`${table.returnedQty} >= 0 and ${table.returnedQty} <= ${table.quantity}`,
     ),
   ],
 );
@@ -311,5 +316,107 @@ export const salesInvoiceLines = mysqlTable(
     check('ck_sales_invoice_lines_quantity', sql`${table.quantity} > 0`),
     check('ck_sales_invoice_lines_price', sql`${table.unitPrice} >= 0`),
     check('ck_sales_invoice_lines_tax_rate', sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`),
+  ],
+);
+
+/**
+ * Goods a customer sent back.
+ *
+ * A return draws on a posted delivery, limited to what was invoiced and not
+ * already returned. Posting reverses revenue, output tax and the receivable
+ * (rule 6) and puts the stock back at the delivery's cost (rule 6b).
+ */
+export const salesReturns = mysqlTable(
+  'sales_returns',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    docNo: varchar('doc_no', { length: 32 }).notNull(),
+    deliveryId: char('delivery_id', { length: 36 })
+      .notNull()
+      .references(() => deliveries.id),
+    salesOrderId: char('sales_order_id', { length: 36 })
+      .notNull()
+      .references(() => salesOrders.id),
+    customerPartyId: char('customer_party_id', { length: 36 })
+      .notNull()
+      .references(() => parties.id),
+    warehouseId: char('warehouse_id', { length: 36 })
+      .notNull()
+      .references(() => warehouses.id),
+    returnDate: date('return_date', { mode: 'string' }).notNull(),
+    status: varchar('status', { length: 16 }).notNull().default('draft'),
+    currency: char('currency', { length: 3 }).notNull(),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull().default('0.000000'),
+    note: varchar('note', { length: 200 }),
+    postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
+    postedBy: char('posted_by', { length: 36 }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('uq_sales_returns_company_doc').on(table.companyId, table.docNo),
+    index('idx_sales_returns_company_date').on(table.companyId, table.returnDate),
+    index('idx_sales_returns_company_delivery').on(table.companyId, table.deliveryId),
+    index('idx_sales_returns_company_customer').on(table.companyId, table.customerPartyId),
+    index('idx_sales_returns_company_status').on(table.companyId, table.status),
+    check(
+      'ck_sales_returns_status',
+      sql`${table.status} in ('draft','submitted','approved','posted','cancelled','reversed')`,
+    ),
+    check(
+      'ck_sales_returns_amounts',
+      sql`${table.netAmount} >= 0 and ${table.taxAmount} >= 0 and ${table.grossAmount} >= 0`,
+    ),
+  ],
+);
+
+export const salesReturnLines = mysqlTable(
+  'sales_return_lines',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    salesReturnId: char('sales_return_id', { length: 36 }).notNull(),
+    deliveryLineId: char('delivery_line_id', { length: 36 }).notNull(),
+    salesOrderLineId: char('sales_order_line_id', { length: 36 }).notNull(),
+    itemId: char('item_id', { length: 36 })
+      .notNull()
+      .references(() => items.id),
+    lineNo: int('line_no').notNull(),
+    quantity: decimal('quantity', { precision: 19, scale: 6 }).notNull(),
+    unitPrice: decimal('unit_price', { precision: 19, scale: 6 }).notNull(),
+    taxRate: decimal('tax_rate', { precision: 7, scale: 6 }).notNull().default('0.000000'),
+    netAmount: decimal('net_amount', { precision: 19, scale: 6 }).notNull(),
+    taxAmount: decimal('tax_amount', { precision: 19, scale: 6 }).notNull(),
+    grossAmount: decimal('gross_amount', { precision: 19, scale: 6 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_sales_return_lines_no').on(table.salesReturnId, table.lineNo),
+    // Named by hand: the generated names would run past MySQL's 64-character limit.
+    foreignKey({
+      name: 'fk_sales_return_lines_return',
+      columns: [table.salesReturnId],
+      foreignColumns: [salesReturns.id],
+    }),
+    foreignKey({
+      name: 'fk_sales_return_lines_delivery_line',
+      columns: [table.deliveryLineId],
+      foreignColumns: [deliveryLines.id],
+    }),
+    foreignKey({
+      name: 'fk_sales_return_lines_order_line',
+      columns: [table.salesOrderLineId],
+      foreignColumns: [salesOrderLines.id],
+    }),
+    index('idx_sales_return_lines_delivery_line').on(table.deliveryLineId),
+    index('idx_sales_return_lines_company_item').on(table.companyId, table.itemId),
+    check('ck_sales_return_lines_quantity', sql`${table.quantity} > 0`),
+    check('ck_sales_return_lines_price', sql`${table.unitPrice} >= 0`),
+    check('ck_sales_return_lines_tax_rate', sql`${table.taxRate} >= 0 and ${table.taxRate} <= 1`),
   ],
 );

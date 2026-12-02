@@ -26,6 +26,7 @@ import { PurchaseReturnsController } from './modules/purchasing/purchase-returns
 import { DeliveriesController } from './modules/sales/deliveries.controller.js';
 import { SalesInvoicesController } from './modules/sales/sales-invoices.controller.js';
 import { SalesOrdersController } from './modules/sales/sales-orders.controller.js';
+import { SalesReturnsController } from './modules/sales/sales-returns.controller.js';
 
 @Module({
   imports: [InfrastructureModule],
@@ -51,6 +52,7 @@ import { SalesOrdersController } from './modules/sales/sales-orders.controller.j
     SalesOrdersController,
     DeliveriesController,
     SalesInvoicesController,
+    SalesReturnsController,
     OpenItemsController,
   ],
   providers: [

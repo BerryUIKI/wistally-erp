@@ -1,6 +1,7 @@
 import type { CreateDeliveryRequest, DeliveryView, ListDeliveriesQuery } from '@wistally/contracts';
 import type {
   AuditLogRepository,
+  CompanyRepository,
   Delivery,
   DeliveryCost,
   DeliveryListRow,
@@ -10,11 +11,12 @@ import type {
   SalesOrderRepository,
 } from '@wistally/domain';
 import { Delivery as DeliveryModel } from '@wistally/domain';
-import type { Clock, IdGenerator, Result, UnitOfWork } from '@wistally/kernel';
-import { Quantity, fail, failWith, ok } from '@wistally/kernel';
+import type { Clock, IdGenerator, Result, Tx, UnitOfWork } from '@wistally/kernel';
+import { Quantity, businessDate, fail, failWith, ok } from '@wistally/kernel';
 
 import { periodKeyOf } from '../accounting/journals.js';
 import type { PostingService } from '../accounting/posting.js';
+import type { JournalReverser } from '../accounting/reversal-service.js';
 import { balanceKey, lockBalances, persistMovement } from '../inventory/posting.js';
 import type { SalesOrderCommand } from './orders.js';
 
@@ -59,9 +61,13 @@ export function toDeliveryView(row: DeliveryListRow): DeliveryView {
       costAmount: line.costAmount?.toStorageString() ?? null,
       invoicedQuantity: line.invoicedQuantity.toStorageString(),
       remainingToInvoice: row.delivery.outstandingToInvoice(line).toStorageString(),
+      returnedQuantity: line.returnedQuantity.toStorageString(),
+      remainingToReturn: row.delivery.outstandingToReturn(line).toStorageString(),
     })),
     postedAt: props.postedAt?.toISOString() ?? null,
     postedBy: props.postedBy,
+    reversalOfId: props.reversalOfId,
+    reversalOfDocNo: row.reversalOfDocNo,
     createdAt: props.createdAt.toISOString(),
     createdBy: props.createdBy,
     updatedAt: props.updatedAt.toISOString(),
@@ -284,6 +290,8 @@ export class PostDeliveryUseCase {
     private readonly orders: SalesOrderRepository,
     private readonly inventory: InventoryRepository,
     private readonly posting: PostingService,
+    private readonly reverser: JournalReverser,
+    private readonly companies: CompanyRepository,
     private readonly audit: AuditLogRepository,
     private readonly clock: Clock,
     private readonly ids: IdGenerator,
@@ -304,6 +312,10 @@ export class PostDeliveryUseCase {
         return failWith<DeliveryView>('SALES.INVALID_STATE', 'Only an approved delivery can post', {
           status: props.status,
         });
+      }
+
+      if (props.reversalOfId !== null) {
+        return this.postReversal(tx, delivery, input);
       }
 
       const order = await this.orders.lockById(tx, input.companyId, props.salesOrderId);
@@ -427,6 +439,318 @@ export class PostDeliveryUseCase {
       const reloaded = await this.deliveries.findById(tx, input.companyId, props.id);
       if (!reloaded) {
         throw new Error('The delivery disappeared inside its own transaction');
+      }
+      return ok(toDeliveryView(reloaded));
+    });
+  }
+  /**
+   * Posts the document that reverses a delivery.
+   *
+   * The goods come back into stock at the original cost (`docs/03 §8` rule 5),
+   * the order's delivered quantity comes back down, and the cost-of-sales entry
+   * is reversed in the currently open period. A delivery whose goods have been
+   * invoiced or returned cannot be reversed until those documents are undone.
+   */
+  private async postReversal(
+    tx: Tx,
+    reversal: Delivery,
+    input: PostDeliveryInput,
+  ): Promise<Result<DeliveryView>> {
+    const now = this.clock.now();
+    const props = reversal.snapshot;
+    const originalId = props.reversalOfId as string;
+
+    const originalRow = await this.deliveries.findById(tx, input.companyId, originalId);
+    if (!originalRow) {
+      return failWith<DeliveryView>(
+        'SALES.DELIVERY_NOT_FOUND',
+        'The delivery this document reverses no longer exists',
+        { id: originalId },
+      );
+    }
+    const original = originalRow.delivery;
+    if (original.snapshot.status !== 'posted') {
+      return failWith<DeliveryView>(
+        'SALES.INVALID_STATE',
+        'Only a posted delivery can be reversed',
+        {
+          status: original.snapshot.status,
+        },
+      );
+    }
+    if (original.snapshot.lines.some((line) => !line.invoicedQuantity.isZero())) {
+      return failWith<DeliveryView>(
+        'SALES.DELIVERY_INVOICED',
+        'Reverse the invoices against this delivery first',
+        { docNo: original.snapshot.docNo },
+      );
+    }
+    if (original.snapshot.lines.some((line) => !line.returnedQuantity.isZero())) {
+      return failWith<DeliveryView>(
+        'SALES.DELIVERY_RETURNED',
+        'Returns have been posted against this delivery; it cannot be reversed',
+        { docNo: original.snapshot.docNo },
+      );
+    }
+
+    const order = await this.orders.lockById(tx, input.companyId, original.snapshot.salesOrderId);
+    if (!order) {
+      return failWith<DeliveryView>('SALES.ORDER_NOT_FOUND', 'Sales order not found', {
+        id: original.snapshot.salesOrderId,
+      });
+    }
+    const released = order.releaseDelivery(
+      original.snapshot.lines.map((line) => ({
+        lineId: line.salesOrderLineId,
+        quantity: line.quantity,
+      })),
+      { actorId: input.actorId, now },
+    );
+    if (!released.ok) {
+      return fail(released.error);
+    }
+    const orderSaved = await this.orders.update(tx, released.value);
+    if (!orderSaved) {
+      return failWith<DeliveryView>(
+        'SALES.VERSION_CONFLICT',
+        'This order was changed by somebody else; reload and try again',
+      );
+    }
+
+    const balances = await lockBalances(tx, this.inventory, {
+      companyId: input.companyId,
+      currency: original.snapshot.currency,
+      actorId: input.actorId,
+      now,
+      keys: original.snapshot.lines.map((line) => ({
+        warehouseId: original.snapshot.warehouseId,
+        itemId: line.itemId,
+      })),
+      ids: this.ids,
+    });
+
+    const costs: DeliveryCost[] = [];
+    for (const [index, line] of original.snapshot.lines.entries()) {
+      if (line.unitCost === null) {
+        return failWith<DeliveryView>(
+          'SALES.INVALID_COST',
+          'The delivery has no issue cost to reverse',
+          { lineId: line.id },
+        );
+      }
+      const key = balanceKey(original.snapshot.warehouseId, line.itemId);
+      const balance = balances.get(key);
+      if (!balance) {
+        throw new Error('A locked balance disappeared inside its own transaction');
+      }
+      const posted = await persistMovement(tx, this.inventory, balance, {
+        kind: 'receipt',
+        quantity: line.quantity,
+        unitCost: line.unitCost,
+        movementDate: props.deliveryDate,
+        sourceType: 'sales_shipment',
+        sourceId: props.id,
+        sourceLineNo: line.lineNo,
+        reason: `Reversal of ${original.snapshot.docNo}`,
+        transactionId: this.ids.next(),
+        actorId: input.actorId,
+        now,
+      });
+      if (!posted.ok) {
+        return fail(posted.error);
+      }
+      balances.set(key, posted.value.balance);
+      const movement = posted.value.transaction.snapshot;
+      const reversalLine = props.lines[index];
+      if (!reversalLine) {
+        throw new Error('The reversal lost a line inside its own transaction');
+      }
+      costs.push({
+        lineId: reversalLine.id,
+        unitCost: movement.unitCost,
+        costAmount: movement.amountDelta.abs(),
+      });
+    }
+
+    const company = await this.companies.findById(tx, input.companyId);
+    if (!company) {
+      return failWith<DeliveryView>('ORG.COMPANY_NOT_FOUND', 'Company not found');
+    }
+    const entry = await this.reverser.reverseBySource(tx, {
+      companyId: input.companyId,
+      sourceType: 'delivery',
+      sourceId: original.snapshot.id,
+      sourceEvent: 'posted',
+      entryDate: businessDate(now, company.timezone),
+      reason: props.note ?? `Reversal of ${original.snapshot.docNo}`,
+      actorId: input.actorId,
+      ip: input.ip,
+      now,
+    });
+    if (!entry.ok) {
+      return fail(entry.error);
+    }
+
+    const marked = original.markReversed({ actorId: input.actorId, now });
+    if (!marked.ok) {
+      return fail(marked.error);
+    }
+    const originalSaved = await this.deliveries.update(tx, marked.value);
+    if (!originalSaved) {
+      return failWith<DeliveryView>(
+        'SALES.VERSION_CONFLICT',
+        'This delivery was changed by somebody else; reload and try again',
+      );
+    }
+
+    const moved = reversal.post(costs, { actorId: input.actorId, now });
+    if (!moved.ok) {
+      return fail(moved.error);
+    }
+    const saved = await this.deliveries.update(tx, moved.value);
+    if (!saved) {
+      return failWith<DeliveryView>(
+        'SALES.VERSION_CONFLICT',
+        'This delivery was changed by somebody else; reload and try again',
+      );
+    }
+
+    await this.audit.append(tx, {
+      id: this.ids.next(),
+      companyId: input.companyId,
+      actorId: input.actorId,
+      action: 'sales.delivery.reversed',
+      entityType: 'delivery',
+      entityId: original.snapshot.id,
+      before: { status: 'posted' },
+      after: {
+        status: 'reversed',
+        reversalId: props.id,
+        reversalDocNo: props.docNo,
+        journalEntryId: entry.value,
+      },
+      ip: input.ip,
+      createdAt: now,
+    });
+
+    const reloaded = await this.deliveries.findById(tx, input.companyId, props.id);
+    if (!reloaded) {
+      throw new Error('The delivery disappeared inside its own transaction');
+    }
+    return ok(toDeliveryView(reloaded));
+  }
+}
+
+export interface ReverseDeliveryInput {
+  readonly companyId: string;
+  readonly id: string;
+  readonly actorId: string;
+  readonly ip: string | null;
+  readonly reason?: string | undefined;
+  /** Business date for the reversal document; defaults to today. */
+  readonly date?: string | undefined;
+}
+
+/**
+ * Opens the reversing document for a posted delivery.
+ *
+ * The reversal is a document of its own: it is submitted, approved and posted
+ * like any other, and only the posting touches stock and the ledger.
+ */
+export class ReverseDeliveryUseCase {
+  constructor(
+    private readonly uow: UnitOfWork,
+    private readonly deliveries: DeliveryRepository,
+    private readonly companies: CompanyRepository,
+    private readonly sequences: DocumentSequenceRepository,
+    private readonly audit: AuditLogRepository,
+    private readonly clock: Clock,
+    private readonly ids: IdGenerator,
+  ) {}
+
+  async execute(input: ReverseDeliveryInput): Promise<Result<DeliveryView>> {
+    const now = this.clock.now();
+    return this.uow.transaction(async (tx) => {
+      const row = await this.deliveries.findById(tx, input.companyId, input.id);
+      if (!row) {
+        return failWith<DeliveryView>('SALES.DELIVERY_NOT_FOUND', 'Delivery not found', {
+          id: input.id,
+        });
+      }
+      if (row.delivery.snapshot.status !== 'posted') {
+        return failWith<DeliveryView>(
+          'SALES.DELIVERY_NOT_POSTED',
+          'Only a posted delivery can be reversed',
+          {
+            status: row.delivery.snapshot.status,
+          },
+        );
+      }
+      if (row.delivery.snapshot.lines.some((line) => !line.invoicedQuantity.isZero())) {
+        return failWith<DeliveryView>(
+          'SALES.DELIVERY_INVOICED',
+          'Reverse the invoices against this delivery first',
+          { docNo: row.delivery.snapshot.docNo },
+        );
+      }
+      if (row.delivery.snapshot.lines.some((line) => !line.returnedQuantity.isZero())) {
+        return failWith<DeliveryView>(
+          'SALES.DELIVERY_RETURNED',
+          'Returns have been posted against this delivery; it cannot be reversed',
+          { docNo: row.delivery.snapshot.docNo },
+        );
+      }
+      const company = await this.companies.findById(tx, input.companyId);
+      if (!company) {
+        return failWith<DeliveryView>('ORG.COMPANY_NOT_FOUND', 'Company not found');
+      }
+      const reversalDate = input.date ?? businessDate(now, company.timezone);
+
+      const docNo = await this.sequences.allocate(tx, {
+        companyId: input.companyId,
+        docType: 'delivery',
+        periodKey: periodKeyOf(reversalDate),
+        prefix: 'DN',
+        padding: 4,
+      });
+
+      const created = DeliveryModel.createReversal(row.delivery, {
+        id: this.ids.next(),
+        docNo: docNo.docNo,
+        deliveryDate: reversalDate,
+        note: input.reason?.trim() || `Reversal of ${row.delivery.snapshot.docNo}`,
+        lineIds: row.delivery.snapshot.lines.map(() => this.ids.next()),
+        actorId: input.actorId,
+        now,
+      });
+      if (!created.ok) {
+        return fail(created.error);
+      }
+      await this.deliveries.insert(tx, created.value);
+      await this.audit.append(tx, {
+        id: this.ids.next(),
+        companyId: input.companyId,
+        actorId: input.actorId,
+        action: 'sales.delivery.reversal_created',
+        entityType: 'delivery',
+        entityId: created.value.snapshot.id,
+        before: null,
+        after: {
+          docNo: created.value.snapshot.docNo,
+          reversalOfId: row.delivery.snapshot.id,
+          reversalOfDocNo: row.delivery.snapshot.docNo,
+        },
+        ip: input.ip,
+        createdAt: now,
+      });
+
+      const reloaded = await this.deliveries.findById(
+        tx,
+        input.companyId,
+        created.value.snapshot.id,
+      );
+      if (!reloaded) {
+        throw new Error('The reversal disappeared inside its own transaction');
       }
       return ok(toDeliveryView(reloaded));
     });

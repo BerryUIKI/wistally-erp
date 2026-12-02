@@ -15,6 +15,7 @@ export const STOCK_SOURCE_TYPES = [
   'stocktake',
   'purchase_receipt',
   'sales_shipment',
+  'sales_return',
 ] as const;
 export type StockSourceType = (typeof STOCK_SOURCE_TYPES)[number];
 

@@ -54,6 +54,8 @@ export * from './sales/model/credit-check.js';
 export * from './sales/model/delivery.js';
 export * from './sales/model/sales-invoice.js';
 export * from './sales/model/sales-order.js';
+export * from './sales/model/sales-return.js';
 export * from './sales/ports/delivery.repository.js';
 export * from './sales/ports/sales-invoice.repository.js';
 export * from './sales/ports/sales-order.repository.js';
+export * from './sales/ports/sales-return.repository.js';
