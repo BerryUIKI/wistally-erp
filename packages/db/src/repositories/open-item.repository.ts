@@ -10,7 +10,7 @@ import type {
 import { OpenItem as OpenItemModel } from '@wistally/domain';
 import type { Tx } from '@wistally/kernel';
 import { Money } from '@wistally/kernel';
-import { type SQL, and, asc, desc, eq, sql } from 'drizzle-orm';
+import { type SQL, and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { Database } from '../client.js';
 import { openItems } from '../schema/arap.js';
@@ -69,6 +69,39 @@ export class DrizzleOpenItemRepository implements OpenItemRepository {
     });
   }
 
+  async update(tx: Tx, item: OpenItem): Promise<boolean> {
+    const props = item.snapshot;
+    const [result] = await asDb(tx)
+      .update(openItems)
+      .set({
+        settledAmount: props.settledAmount.toStorageString(),
+        remainingAmount: props.remainingAmount.toStorageString(),
+        status: props.status,
+        updatedAt: props.updatedAt,
+        updatedBy: props.updatedBy,
+        version: props.version,
+      })
+      .where(
+        and(
+          eq(openItems.companyId, props.companyId),
+          eq(openItems.id, props.id),
+          eq(openItems.version, props.version - 1),
+        ),
+      );
+    return result.affectedRows > 0;
+  }
+
+  async lockById(tx: Tx, companyId: string, id: string): Promise<OpenItem | null> {
+    const rows = await asDb(tx)
+      .select()
+      .from(openItems)
+      .where(and(eq(openItems.companyId, companyId), eq(openItems.id, id)))
+      .limit(1)
+      .for('update');
+    const row = rows[0];
+    return row ? toOpenItem(row) : null;
+  }
+
   async findById(tx: Tx, companyId: string, id: string): Promise<OpenItem | null> {
     const rows = await asDb(tx)
       .select()
@@ -111,6 +144,9 @@ export class DrizzleOpenItemRepository implements OpenItemRepository {
     }
     if (filter.status) {
       conditions.push(eq(openItems.status, filter.status));
+    }
+    if (filter.unsettledOnly) {
+      conditions.push(inArray(openItems.status, ['open', 'partial']));
     }
 
     const rows = await db
