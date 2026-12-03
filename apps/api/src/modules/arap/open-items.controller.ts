@@ -14,7 +14,7 @@ export class OpenItemsController {
   ) {}
 
   @Get()
-  @RequirePermissions('accounting.journal.view')
+  @RequirePermissions('arap.openitem.view')
   async list(@Query() query: unknown, @Req() request: AuthedRequest) {
     const user = requireUser(request);
     const filter = listOpenItemsQuerySchema.parse(query ?? {});

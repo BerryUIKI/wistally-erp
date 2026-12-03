@@ -35,6 +35,7 @@ export class ListOpenItemsUseCase {
         type: query.type,
         partyId: query.partyId,
         status: query.status,
+        unsettledOnly: query.unsettled,
         limit: query.limit,
       }),
     );

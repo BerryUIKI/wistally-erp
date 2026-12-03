@@ -18,12 +18,21 @@ export interface ListOpenItemsFilter {
   readonly type?: OpenItemType | undefined;
   readonly partyId?: string | undefined;
   readonly status?: OpenItemStatus | undefined;
+  /** Excludes settled and written-off items, which is what allocation needs. */
+  readonly unsettledOnly?: boolean | undefined;
   /** Oldest due date first. */
   readonly limit: number;
 }
 
 export interface OpenItemRepository {
   insert(tx: Tx, item: OpenItem): Promise<void>;
+
+  /** Version-guarded write of the settled and remaining amounts. */
+  update(tx: Tx, item: OpenItem): Promise<boolean>;
+
+  /** Locks the item; allocations re-check the remaining amount under it. */
+  lockById(tx: Tx, companyId: string, id: string): Promise<OpenItem | null>;
+
   findById(tx: Tx, companyId: string, id: string): Promise<OpenItem | null>;
   findBySource(
     tx: Tx,
