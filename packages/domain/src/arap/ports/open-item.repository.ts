@@ -14,6 +14,24 @@ export interface OpenItemListRow {
   readonly partyName: string;
 }
 
+/**
+ * One party's open balance split into aging buckets.
+ *
+ * Amounts are six-decimal storage strings; the report adds them up with the
+ * Money value object so rounding never happens in SQL.
+ */
+export interface AgingPartyRow {
+  readonly partyId: string;
+  readonly partyCode: string;
+  readonly partyName: string;
+  readonly notDue: string;
+  readonly due1to30: string;
+  readonly due31to60: string;
+  readonly due61to90: string;
+  readonly over90: string;
+  readonly total: string;
+}
+
 export interface ListOpenItemsFilter {
   readonly type?: OpenItemType | undefined;
   readonly partyId?: string | undefined;
@@ -41,6 +59,21 @@ export interface OpenItemRepository {
     sourceId: string,
   ): Promise<OpenItem | null>;
   list(tx: Tx, companyId: string, filter: ListOpenItemsFilter): Promise<OpenItemListRow[]>;
+
+  /**
+   * Unsettled items grouped by party and aging bucket, aggregated in SQL.
+   *
+   * Aging must stay cheap when a company has hundreds of thousands of open
+   * items, so it never pulls the rows into memory to bucket them.
+   */
+  listAging(
+    tx: Tx,
+    companyId: string,
+    type: OpenItemType,
+    asOf: string,
+    currency: string,
+    limit: number,
+  ): Promise<AgingPartyRow[]>;
 
   /**
    * Sums what is still owed to or by a party, in one currency.

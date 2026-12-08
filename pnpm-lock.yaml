@@ -148,6 +148,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@wistally/application':
+        specifier: workspace:*
+        version: link:../../packages/application
       '@wistally/db':
         specifier: workspace:*
         version: link:../../packages/db

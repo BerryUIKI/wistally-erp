@@ -7,7 +7,9 @@ import { InfrastructureModule } from './infrastructure/infrastructure.module.js'
 import { AccountsController } from './modules/accounting/accounts.controller.js';
 import { JournalEntriesController } from './modules/accounting/journals.controller.js';
 import { AccountMappingsController } from './modules/accounting/mappings.controller.js';
+import { ReconciliationController } from './modules/accounting/reconciliation.controller.js';
 import { ReportsController } from './modules/accounting/reports.controller.js';
+import { AgingController } from './modules/arap/aging.controller.js';
 import { OpenItemsController } from './modules/arap/open-items.controller.js';
 import { PaymentsController } from './modules/arap/payments.controller.js';
 import { ReceiptsController } from './modules/arap/receipts.controller.js';
@@ -39,6 +41,7 @@ import { SalesReturnsController } from './modules/sales/sales-returns.controller
     JournalEntriesController,
     AccountMappingsController,
     ReportsController,
+    ReconciliationController,
     WarehousesController,
     PeriodsController,
     PartiesController,
@@ -56,6 +59,7 @@ import { SalesReturnsController } from './modules/sales/sales-returns.controller
     SalesInvoicesController,
     SalesReturnsController,
     OpenItemsController,
+    AgingController,
     ReceiptsController,
     PaymentsController,
   ],

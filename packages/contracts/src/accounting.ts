@@ -347,3 +347,58 @@ export const incomeStatementViewSchema = z.object({
 });
 
 export type IncomeStatementView = z.infer<typeof incomeStatementViewSchema>;
+
+// —— Reconciliation ——————————————————————————————————————————
+
+export const RECONCILIATION_CHECK_KEYS = [
+  'debits_credits',
+  'inventory_quantity',
+  'inventory_value',
+  'ar_balance',
+  'ap_balance',
+  'balance_sheet',
+  'stale_approvals',
+  'orphan_entries',
+] as const;
+
+export const reconciliationCheckKeySchema = z.enum(RECONCILIATION_CHECK_KEYS);
+export type ReconciliationCheckKey = z.infer<typeof reconciliationCheckKeySchema>;
+
+export const RECONCILIATION_TRIGGER_VALUES = ['worker', 'manual'] as const;
+export const reconciliationTriggerSchema = z.enum(RECONCILIATION_TRIGGER_VALUES);
+export type ReconciliationTrigger = z.infer<typeof reconciliationTriggerSchema>;
+
+export const RECONCILIATION_STATUS_VALUES = ['passed', 'failed'] as const;
+export const reconciliationStatusSchema = z.enum(RECONCILIATION_STATUS_VALUES);
+
+export const reconciliationCheckResultSchema = z.object({
+  key: reconciliationCheckKeySchema,
+  title: z.string(),
+  status: reconciliationStatusSchema,
+  expected: z.string(),
+  observed: z.string(),
+  /** Present when the check compares two amounts; null for count checks. */
+  difference: z.string().nullable(),
+  details: z.array(z.string()).max(50),
+});
+
+export type ReconciliationCheckResultView = z.infer<typeof reconciliationCheckResultSchema>;
+
+export const reconciliationReportViewSchema = z.object({
+  id: z.string().uuid(),
+  runAt: z.string(),
+  trigger: reconciliationTriggerSchema,
+  status: reconciliationStatusSchema,
+  durationMs: z.number(),
+  /** A user id for a manual run, `worker-<pid>` for the nightly job. */
+  runBy: z.string(),
+  checks: z.array(reconciliationCheckResultSchema),
+});
+
+export type ReconciliationReportView = z.infer<typeof reconciliationReportViewSchema>;
+
+export const listReconciliationReportsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+export type ListReconciliationReportsQuery = z.infer<typeof listReconciliationReportsQuerySchema>;

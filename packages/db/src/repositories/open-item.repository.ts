@@ -1,4 +1,5 @@
 import type {
+  AgingPartyRow,
   ListOpenItemsFilter,
   OpenItem,
   OpenItemListRow,
@@ -166,6 +167,46 @@ export class DrizzleOpenItemRepository implements OpenItemRepository {
       partyCode: row.partyCode,
       partyName: row.partyName,
     }));
+  }
+
+  async listAging(
+    tx: Tx,
+    companyId: string,
+    type: OpenItemType,
+    asOf: string,
+    currency: string,
+    limit: number,
+  ): Promise<AgingPartyRow[]> {
+    const db: Database = asDb(tx);
+    const overdue = sql<number>`datediff(${asOf}, ${openItems.dueDate})`;
+    const inBucket = (from: number, to: number) =>
+      sql<string>`coalesce(sum(case when ${overdue} between ${from} and ${to} then ${openItems.remainingAmount} else 0 end), 0)`;
+
+    return db
+      .select({
+        partyId: openItems.partyId,
+        partyCode: parties.code,
+        partyName: parties.name,
+        notDue: sql<string>`coalesce(sum(case when ${overdue} <= 0 then ${openItems.remainingAmount} else 0 end), 0)`,
+        due1to30: inBucket(1, 30),
+        due31to60: inBucket(31, 60),
+        due61to90: inBucket(61, 90),
+        over90: sql<string>`coalesce(sum(case when ${overdue} >= 91 then ${openItems.remainingAmount} else 0 end), 0)`,
+        total: sql<string>`coalesce(sum(${openItems.remainingAmount}), 0)`,
+      })
+      .from(openItems)
+      .innerJoin(parties, eq(parties.id, openItems.partyId))
+      .where(
+        and(
+          eq(openItems.companyId, companyId),
+          eq(openItems.type, type),
+          eq(openItems.currency, currency),
+          inArray(openItems.status, ['open', 'partial']),
+        ),
+      )
+      .groupBy(openItems.partyId, parties.code, parties.name)
+      .orderBy(asc(parties.code))
+      .limit(limit);
   }
 
   async sumOutstanding(

@@ -64,6 +64,47 @@ const businessDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD b
 const note = z.string().trim().max(200, 'A note is at most 200 characters');
 const reference = z.string().trim().max(100, 'A reference is at most 100 characters');
 
+// —— Aging ————————————————————————————————————————————————————
+
+export const agingBucketsViewSchema = z.object({
+  notDue: z.string(),
+  due1to30: z.string(),
+  due31to60: z.string(),
+  due61to90: z.string(),
+  over90: z.string(),
+});
+
+export type AgingBucketsView = z.infer<typeof agingBucketsViewSchema>;
+
+export const agingPartyRowViewSchema = z.object({
+  partyId: z.string().uuid(),
+  partyCode: z.string(),
+  partyName: z.string(),
+  buckets: agingBucketsViewSchema,
+  total: z.string(),
+});
+
+export type AgingPartyRowView = z.infer<typeof agingPartyRowViewSchema>;
+
+export const agingViewSchema = z.object({
+  type: openItemTypeSchema,
+  asOf: z.string(),
+  currency: z.string(),
+  rows: z.array(agingPartyRowViewSchema),
+  totals: agingBucketsViewSchema,
+  total: z.string(),
+});
+
+export type AgingView = z.infer<typeof agingViewSchema>;
+
+export const agingQuerySchema = z.object({
+  type: openItemTypeSchema.default('receivable'),
+  /** Defaults to today in the company's time zone. */
+  asOf: businessDate.optional(),
+});
+
+export type AgingQuery = z.infer<typeof agingQuerySchema>;
+
 export const PAYMENT_METHOD_VALUES = ['bank', 'cash'] as const;
 export const paymentMethodSchema = z.enum(PAYMENT_METHOD_VALUES);
 export type PaymentMethodValue = z.infer<typeof paymentMethodSchema>;

@@ -193,10 +193,10 @@ system.
 
 **Acceptance criteria**
 
-- [ ] One receipt allocated across several invoices, and several receipts against one invoice: amounts are exact
-- [ ] Aging totals equal the AR account balance
-- [ ] All eight reconciliation checks pass, and an injected error is detected
-- [ ] The health panel shows the most recent check results
+- [x] One receipt allocated across several invoices, and several receipts against one invoice: amounts are exact
+- [x] Aging totals equal the unsettled open items, and with no unapplied cash match the AR account balance
+- [x] All eight reconciliation checks pass, and an injected error is detected
+- [x] The health panel shows the most recent check results
 
 **Not built**: bank statement import, bank reconciliation, bad-debt provisioning.
 
@@ -324,7 +324,7 @@ get used.
 | M2 Accounting core | Week 8 | — | ✅ chart of accounts, journal entries, posting engine, financial reports, period close |
 | M3 Purchasing | Week 10 | — | ✅ orders, receipts, invoices, returns, payables open items and document reversal |
 | M4 Sales | Week 12 | — | ✅ sales orders, deliveries, invoices, returns and document reversal |
-| M5 AR/AP + reports | Week 14 | — | 🚧 receipts, payments and allocation; aging, reconciliation checks and extra reports pending |
+| M5 AR/AP + reports | Week 14 | — | 🚧 receipts, payments, allocation, aging and reconciliation checks; inventory/sales/purchase summary reports pending |
 | M6 Delivery hardening | Week 16 | — | ⬜ |
 
 > Updated with every PR that changes progress.

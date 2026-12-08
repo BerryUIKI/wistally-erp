@@ -1,5 +1,8 @@
+import type { ReconciliationCheckResult } from '@wistally/domain';
+import { sql } from 'drizzle-orm';
 import {
   char,
+  check,
   datetime,
   index,
   int,
@@ -78,4 +81,34 @@ export const jobQueue = mysqlTable(
     updatedAt: datetime('updated_at', { mode: 'date', fsp: 3 }).notNull(),
   },
   (table) => [index('idx_job_queue_due').on(table.status, table.runAt)],
+);
+
+/**
+ * One integrity check run per company (`docs/03 §9`).
+ *
+ * The eight results live in a JSON column: nothing queries inside them, the
+ * health panel reads the latest row whole, and keeping them together makes a
+ * run atomic and cheap to read.
+ */
+export const reconciliationReports = mysqlTable(
+  'reconciliation_reports',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    runAt: datetime('run_at', { mode: 'date', fsp: 3 }).notNull(),
+    trigger: varchar('trigger', { length: 16 }).notNull(),
+    status: varchar('status', { length: 16 }).notNull(),
+    checks: json('checks').$type<ReconciliationCheckResult[]>().notNull(),
+    durationMs: int('duration_ms').notNull(),
+    /** A user id for a manual run, `worker-<pid>` for the nightly job. */
+    runBy: varchar('run_by', { length: 64 }).notNull(),
+    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
+  },
+  (table) => [
+    index('idx_reconciliation_reports_company_run').on(table.companyId, table.runAt),
+    check('ck_reconciliation_trigger', sql`${table.trigger} in ('worker','manual')`),
+    check('ck_reconciliation_status', sql`${table.status} in ('passed','failed')`),
+  ],
 );

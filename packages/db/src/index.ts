@@ -25,6 +25,7 @@ export * from './repositories/purchase-invoice.repository.js';
 export * from './repositories/purchase-order.repository.js';
 export * from './repositories/purchase-return.repository.js';
 export * from './repositories/receipt.repository.js';
+export * from './repositories/reconciliation.repository.js';
 export * from './repositories/sales-invoice.repository.js';
 export * from './repositories/sales-order.repository.js';
 export * from './repositories/sales-return.repository.js';
