@@ -1,5 +1,16 @@
-import { createDatabase } from '@wistally/db';
-import { uuidv7 } from '@wistally/kernel';
+import { RunReconciliationUseCase, SYSTEM_ACTOR_ID } from '@wistally/application';
+import {
+  DrizzleAccountMappingRepository,
+  DrizzleAccountRepository,
+  DrizzleAuditLogRepository,
+  DrizzleCompanyRepository,
+  DrizzleInventoryRepository,
+  DrizzleLedgerRepository,
+  DrizzleReconciliationRepository,
+  DrizzleUnitOfWork,
+  createDatabase,
+} from '@wistally/db';
+import { UuidV7Generator, systemClock, uuidv7 } from '@wistally/kernel';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
 try {
@@ -13,13 +24,18 @@ const DATABASE_URL =
 
 const WORKER_ID = `worker-${process.pid}`;
 const MAINTENANCE_JOB = 'platform.maintenance';
-/** The nightly maintenance job is due at 03:00 UTC. */
-const MAINTENANCE_HOUR_UTC = 3;
+const RECONCILIATION_JOB = 'accounting.reconciliation';
 const AUDIT_RETENTION_DAYS = Number(process.env.AUDIT_RETENTION_DAYS ?? 1095);
 const BATCH_SIZE = 5;
 const STALE_LOCK_MINUTES = 5;
 const IDLE_DELAY_MS = 2000;
 const SCHEDULE_DELAY_MS = 60_000;
+
+/** Each nightly job runs once per UTC day after its scheduled minute. */
+const DAILY_JOBS = [
+  { name: MAINTENANCE_JOB, hourUtc: 3, minuteUtc: 0 },
+  { name: RECONCILIATION_JOB, hourUtc: 3, minuteUtc: 10 },
+] as const;
 
 interface JobRow {
   readonly id: string;
@@ -31,7 +47,21 @@ interface JobRow {
 
 type Handler = (payload: unknown) => Promise<void>;
 
-const { pool } = createDatabase(DATABASE_URL, 5);
+const { pool, db } = createDatabase(DATABASE_URL, 5);
+
+const unitOfWork = new DrizzleUnitOfWork(db);
+const reconciliation = new RunReconciliationUseCase(
+  unitOfWork,
+  new DrizzleCompanyRepository(),
+  new DrizzleAccountRepository(),
+  new DrizzleAccountMappingRepository(),
+  new DrizzleLedgerRepository(),
+  new DrizzleInventoryRepository(),
+  new DrizzleReconciliationRepository(),
+  new DrizzleAuditLogRepository(),
+  systemClock,
+  new UuidV7Generator(),
+);
 
 const handlers: Record<string, Handler> = {
   [MAINTENANCE_JOB]: async () => {
@@ -46,6 +76,39 @@ const handlers: Record<string, Handler> = {
     console.log(
       `[worker] maintenance: ${sessions.affectedRows} sessions, ${audit.affectedRows} audit rows purged`,
     );
+  },
+  [RECONCILIATION_JOB]: async () => {
+    const [companies] = await pool.query<RowDataPacket[]>('SELECT id FROM companies ORDER BY id');
+    let failed = 0;
+    for (const company of companies) {
+      const companyId = String(company.id);
+      const result = await reconciliation.execute({
+        companyId,
+        trigger: 'worker',
+        runBy: WORKER_ID,
+        actorId: SYSTEM_ACTOR_ID,
+        ip: null,
+      });
+      if (!result.ok) {
+        failed += 1;
+        console.error(
+          `[worker] reconciliation for ${companyId} did not run: ${result.error.message}`,
+        );
+        continue;
+      }
+      const report = result.value;
+      if (report.status === 'failed') {
+        const keys = report.checks
+          .filter((check) => check.status === 'failed')
+          .map((check) => check.key);
+        console.error(`[worker] reconciliation failed for ${companyId}: ${keys.join(', ')}`);
+      } else {
+        console.log(`[worker] reconciliation passed for ${companyId} (${report.durationMs} ms)`);
+      }
+    }
+    if (failed > 0) {
+      throw new Error(`${failed} company reconciliation run(s) failed`);
+    }
   },
 };
 
@@ -141,24 +204,28 @@ async function recoverStaleLocks(): Promise<void> {
   }
 }
 
-function startOfUtcDayAt(hour: number): Date {
+function startOfUtcDayAt(hour: number, minute: number): Date {
   const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour));
+  return new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute),
+  );
 }
 
 async function enqueueScheduledJobs(): Promise<void> {
-  const due = startOfUtcDayAt(MAINTENANCE_HOUR_UTC);
-  if (Date.now() < due.getTime()) {
-    return;
-  }
+  for (const job of DAILY_JOBS) {
+    const due = startOfUtcDayAt(job.hourUtc, job.minuteUtc);
+    if (Date.now() < due.getTime()) {
+      continue;
+    }
 
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT COUNT(*) AS total FROM job_queue WHERE name = ? AND created_at >= ?',
-    [MAINTENANCE_JOB, due],
-  );
-  if (Number(rows[0]?.total ?? 0) === 0) {
-    await enqueue(MAINTENANCE_JOB, {}, new Date());
-    console.log(`[worker] enqueued ${MAINTENANCE_JOB}`);
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT COUNT(*) AS total FROM job_queue WHERE name = ? AND created_at >= ?',
+      [job.name, due],
+    );
+    if (Number(rows[0]?.total ?? 0) === 0) {
+      await enqueue(job.name, {}, new Date());
+      console.log(`[worker] enqueued ${job.name}`);
+    }
   }
 }
 

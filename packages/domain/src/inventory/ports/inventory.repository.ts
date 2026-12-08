@@ -38,7 +38,9 @@ export interface StockTransactionListRow {
 /** A balance whose quantity disagrees with the sum of its movements. */
 export interface IntegrityMismatch {
   readonly warehouseId: string;
+  readonly warehouseCode: string;
   readonly itemId: string;
+  readonly itemSku: string;
   readonly balanceQuantity: Quantity;
   readonly movementQuantity: Quantity;
 }

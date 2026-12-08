@@ -29,6 +29,12 @@ interface ReportContext {
   readonly totals: readonly AccountTotals[];
 }
 
+export interface ReportDeps {
+  readonly accounts: AccountRepository;
+  readonly ledger: LedgerRepository;
+  readonly companies: CompanyRepository;
+}
+
 /**
  * Joins the chart to the ledger's per-account totals.
  *
@@ -37,7 +43,7 @@ interface ReportContext {
  * what every report wants: a report lists the accounts that have something to
  * say about the period.
  */
-async function loadReportContext(
+export async function loadReportContext(
   tx: Tx,
   companyId: string,
   range: LedgerRange,
@@ -212,6 +218,71 @@ export class GetGeneralLedgerUseCase {
   }
 }
 
+/**
+ * The balance sheet at a point in time, reusable inside another transaction.
+ *
+ * The reconciliation check reads the same numbers; sharing this function keeps
+ * the report and the check from drifting apart.
+ */
+export async function balanceSheetAt(
+  tx: Tx,
+  companyId: string,
+  asOf: string,
+  deps: ReportDeps,
+): Promise<BalanceSheetView> {
+  // Everything ever posted up to the as-of date: the balance sheet is a
+  // point-in-time statement, not a movement report.
+  const { currency, totals } = await loadReportContext(
+    tx,
+    companyId,
+    { from: null, to: asOf },
+    deps.accounts,
+    deps.ledger,
+    deps.companies,
+  );
+
+  const assets = section(
+    totals.filter((row) => row.type === 'asset'),
+    currency,
+  );
+  const liabilities = section(
+    totals.filter((row) => row.type === 'liability'),
+    currency,
+  );
+  const equity = section(
+    totals.filter((row) => row.type === 'equity'),
+    currency,
+  );
+
+  // Profit and loss not yet rolled into "Current year profit" by a period
+  // close. Once closing entries exist they zero these accounts, so this
+  // line shrinks to whatever the last close left open — and never
+  // double-counts what is already sitting in the equity accounts.
+  const unclosedProfit = netProfitOf(totals, currency);
+  const equityRows = [...equity.rows];
+  if (!unclosedProfit.isZero()) {
+    equityRows.push({
+      accountId: null,
+      code: UNCLOSED_PROFIT_CODE,
+      name: 'Profit and loss not yet closed',
+      amount: unclosedProfit.toStorageString(),
+    });
+  }
+  const equityTotal = equity.total.add(unclosedProfit);
+  const liabilitiesAndEquity = liabilities.total.add(equityTotal);
+
+  return {
+    asOf,
+    currency,
+    assets: { rows: assets.rows, total: assets.total.toStorageString() },
+    liabilities: { rows: liabilities.rows, total: liabilities.total.toStorageString() },
+    equity: { rows: equityRows, total: equityTotal.toStorageString() },
+    unclosedProfit: unclosedProfit.toStorageString(),
+    totalLiabilitiesAndEquity: liabilitiesAndEquity.toStorageString(),
+    difference: assets.total.sub(liabilitiesAndEquity).toStorageString(),
+  };
+}
+
 export class GetBalanceSheetUseCase {
   constructor(
     private readonly uow: UnitOfWork,
@@ -221,59 +292,13 @@ export class GetBalanceSheetUseCase {
   ) {}
 
   async execute(companyId: string, asOf: string): Promise<BalanceSheetView> {
-    return this.uow.transaction(async (tx) => {
-      // Everything ever posted up to the as-of date: the balance sheet is a
-      // point-in-time statement, not a movement report.
-      const { currency, totals } = await loadReportContext(
-        tx,
-        companyId,
-        { from: null, to: asOf },
-        this.accounts,
-        this.ledger,
-        this.companies,
-      );
-
-      const assets = section(
-        totals.filter((row) => row.type === 'asset'),
-        currency,
-      );
-      const liabilities = section(
-        totals.filter((row) => row.type === 'liability'),
-        currency,
-      );
-      const equity = section(
-        totals.filter((row) => row.type === 'equity'),
-        currency,
-      );
-
-      // Profit and loss not yet rolled into "Current year profit" by a period
-      // close. Once closing entries exist they zero these accounts, so this
-      // line shrinks to whatever the last close left open — and never
-      // double-counts what is already sitting in the equity accounts.
-      const unclosedProfit = netProfitOf(totals, currency);
-      const equityRows = [...equity.rows];
-      if (!unclosedProfit.isZero()) {
-        equityRows.push({
-          accountId: null,
-          code: UNCLOSED_PROFIT_CODE,
-          name: 'Profit and loss not yet closed',
-          amount: unclosedProfit.toStorageString(),
-        });
-      }
-      const equityTotal = equity.total.add(unclosedProfit);
-      const liabilitiesAndEquity = liabilities.total.add(equityTotal);
-
-      return {
-        asOf,
-        currency,
-        assets: { rows: assets.rows, total: assets.total.toStorageString() },
-        liabilities: { rows: liabilities.rows, total: liabilities.total.toStorageString() },
-        equity: { rows: equityRows, total: equityTotal.toStorageString() },
-        unclosedProfit: unclosedProfit.toStorageString(),
-        totalLiabilitiesAndEquity: liabilitiesAndEquity.toStorageString(),
-        difference: assets.total.sub(liabilitiesAndEquity).toStorageString(),
-      };
-    });
+    return this.uow.transaction((tx) =>
+      balanceSheetAt(tx, companyId, asOf, {
+        accounts: this.accounts,
+        ledger: this.ledger,
+        companies: this.companies,
+      }),
+    );
   }
 }
 

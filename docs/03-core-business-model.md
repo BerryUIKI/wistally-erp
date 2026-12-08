@@ -513,6 +513,17 @@ and alerts on any mismatch.
 **Results must be visible in the UI**, not just written to a log. The administrator dashboard carries a
 "system health" card.
 
+**Implementation notes**
+
+- Checks 4 and 5 compare the control account with `open items − unapplied cash`. Posting a receipt credits
+  AR at once, while the open item only moves when the receipt is allocated, so subtracting posted-but-unallocated
+  receipts/payments is what keeps the check true in normal operation.
+- A document counts as stale when it has been `approved` for more than **7 days**. Receipts and payments do not
+  store `approved_at`; their `updated_at` is the approval time because nothing writes them between approval and
+  posting.
+- Returns still do not settle open items (§11), so checks 4/5 will report a real difference on books that
+  contain sales or purchase returns until credit-note settlement lands.
+
 ## 10. End-to-end walkthrough: one sale
 
 One concrete example ties everything together.

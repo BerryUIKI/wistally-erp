@@ -311,11 +311,15 @@ export class DrizzleInventoryRepository implements InventoryRepository {
     const disagreeing = await db
       .select({
         warehouseId: inventoryBalances.warehouseId,
+        warehouseCode: warehouses.code,
         itemId: inventoryBalances.itemId,
+        itemSku: items.sku,
         balanceQuantity: inventoryBalances.qty,
         movementQuantity: sql<string>`coalesce(${movementSums.quantity}, 0)`,
       })
       .from(inventoryBalances)
+      .innerJoin(warehouses, eq(warehouses.id, inventoryBalances.warehouseId))
+      .innerJoin(items, eq(items.id, inventoryBalances.itemId))
       .leftJoin(
         movementSums,
         and(
@@ -333,10 +337,14 @@ export class DrizzleInventoryRepository implements InventoryRepository {
     const orphaned = await db
       .select({
         warehouseId: stockTransactions.warehouseId,
+        warehouseCode: warehouses.code,
         itemId: stockTransactions.itemId,
+        itemSku: items.sku,
         movementQuantity: sql<string>`sum(${stockTransactions.qtyDelta})`,
       })
       .from(stockTransactions)
+      .innerJoin(warehouses, eq(warehouses.id, stockTransactions.warehouseId))
+      .innerJoin(items, eq(items.id, stockTransactions.itemId))
       .leftJoin(
         inventoryBalances,
         and(
@@ -346,18 +354,22 @@ export class DrizzleInventoryRepository implements InventoryRepository {
         ),
       )
       .where(and(eq(stockTransactions.companyId, companyId), isNull(inventoryBalances.id)))
-      .groupBy(stockTransactions.warehouseId, stockTransactions.itemId);
+      .groupBy(stockTransactions.warehouseId, warehouses.code, stockTransactions.itemId, items.sku);
 
     return [
       ...disagreeing.map((row) => ({
         warehouseId: row.warehouseId,
+        warehouseCode: row.warehouseCode,
         itemId: row.itemId,
+        itemSku: row.itemSku,
         balanceQuantity: Quantity.fromString(row.balanceQuantity),
         movementQuantity: Quantity.fromString(row.movementQuantity),
       })),
       ...orphaned.map((row) => ({
         warehouseId: row.warehouseId,
+        warehouseCode: row.warehouseCode,
         itemId: row.itemId,
+        itemSku: row.itemSku,
         balanceQuantity: Quantity.zero(),
         movementQuantity: Quantity.fromString(row.movementQuantity),
       })),

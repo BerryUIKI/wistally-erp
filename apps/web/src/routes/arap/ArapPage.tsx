@@ -1,11 +1,13 @@
 import { useState } from 'react';
 
 import { useAuth } from '../../lib/auth';
+import { AgingTab } from './AgingTab';
 import { CashDocumentsTab } from './CashDocumentsTab';
 import { OpenItemsTab } from './OpenItemsTab';
 
 const TABS = [
   { id: 'open-items', label: 'Open items', permission: 'arap.openitem.view' },
+  { id: 'aging', label: 'Aging', permission: 'arap.openitem.view' },
   { id: 'receipts', label: 'Receipts', permission: 'arap.receipt.view' },
   { id: 'payments', label: 'Payments', permission: 'arap.payment.view' },
 ] as const;
@@ -48,6 +50,7 @@ export function ArapPage() {
       </nav>
 
       {current === 'open-items' ? <OpenItemsTab /> : null}
+      {current === 'aging' ? <AgingTab /> : null}
       {current === 'receipts' ? <CashDocumentsTab direction="receipt" /> : null}
       {current === 'payments' ? <CashDocumentsTab direction="payment" /> : null}
     </div>
