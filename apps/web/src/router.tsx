@@ -5,6 +5,7 @@ import { DashboardPage } from './routes/DashboardPage';
 import { PartnersPage } from './routes/PartnersPage';
 import { WarehousesPage } from './routes/WarehousesPage';
 import { AccountingPage } from './routes/accounting/AccountingPage';
+import { ArapPage } from './routes/arap/ArapPage';
 import { CatalogPage } from './routes/catalog/CatalogPage';
 import { InventoryPage } from './routes/inventory/InventoryPage';
 import { PurchasingPage } from './routes/purchasing/PurchasingPage';
@@ -48,6 +49,12 @@ const accountingRoute = createRoute({
   component: AccountingPage,
 });
 
+const arapRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/arap',
+  component: ArapPage,
+});
+
 const purchasingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/purchasing',
@@ -67,6 +74,7 @@ const routeTree = rootRoute.addChildren([
   partnersRoute,
   inventoryRoute,
   accountingRoute,
+  arapRoute,
   purchasingRoute,
   salesRoute,
 ]);

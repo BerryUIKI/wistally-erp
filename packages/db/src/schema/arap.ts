@@ -81,3 +81,121 @@ export const openItems = mysqlTable(
     check('ck_open_items_due', sql`${table.dueDate} >= ${table.docDate}`),
   ],
 );
+
+/**
+ * Money received from a customer (rule 7).
+ *
+ * The document carries the cash movement only; allocations decide which
+ * invoices the money settles and live in their own table.
+ */
+export const receipts = mysqlTable(
+  'receipts',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    docNo: varchar('doc_no', { length: 32 }).notNull(),
+    customerPartyId: char('customer_party_id', { length: 36 })
+      .notNull()
+      .references(() => parties.id),
+    receiptDate: date('receipt_date', { mode: 'string' }).notNull(),
+    method: varchar('method', { length: 16 }).notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    amount: decimal('amount', { precision: 19, scale: 6 }).notNull(),
+    reference: varchar('reference', { length: 100 }),
+    note: varchar('note', { length: 200 }),
+    status: varchar('status', { length: 16 }).notNull().default('draft'),
+    postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
+    postedBy: char('posted_by', { length: 36 }),
+    reversalOfId: char('reversal_of_id', { length: 36 }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('uq_receipts_company_doc').on(table.companyId, table.docNo),
+    uniqueIndex('uq_receipts_reversal').on(table.reversalOfId),
+    index('idx_receipts_company_date').on(table.companyId, table.receiptDate),
+    index('idx_receipts_company_customer').on(table.companyId, table.customerPartyId),
+    index('idx_receipts_company_status').on(table.companyId, table.status),
+    check(
+      'ck_receipts_status',
+      sql`${table.status} in ('draft','submitted','approved','posted','cancelled','reversed')`,
+    ),
+    check('ck_receipts_method', sql`${table.method} in ('bank','cash')`),
+    check('ck_receipts_amount', sql`${table.amount} > 0`),
+  ],
+);
+
+/** Money paid to a supplier (rule 8). Mirrors `receipts`. */
+export const payments = mysqlTable(
+  'payments',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    docNo: varchar('doc_no', { length: 32 }).notNull(),
+    supplierPartyId: char('supplier_party_id', { length: 36 })
+      .notNull()
+      .references(() => parties.id),
+    paymentDate: date('payment_date', { mode: 'string' }).notNull(),
+    method: varchar('method', { length: 16 }).notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    amount: decimal('amount', { precision: 19, scale: 6 }).notNull(),
+    reference: varchar('reference', { length: 100 }),
+    note: varchar('note', { length: 200 }),
+    status: varchar('status', { length: 16 }).notNull().default('draft'),
+    postedAt: datetime('posted_at', { mode: 'date', fsp: 3 }),
+    postedBy: char('posted_by', { length: 36 }),
+    reversalOfId: char('reversal_of_id', { length: 36 }),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('uq_payments_company_doc').on(table.companyId, table.docNo),
+    uniqueIndex('uq_payments_reversal').on(table.reversalOfId),
+    index('idx_payments_company_date').on(table.companyId, table.paymentDate),
+    index('idx_payments_company_supplier').on(table.companyId, table.supplierPartyId),
+    index('idx_payments_company_status').on(table.companyId, table.status),
+    check(
+      'ck_payments_status',
+      sql`${table.status} in ('draft','submitted','approved','posted','cancelled','reversed')`,
+    ),
+    check('ck_payments_method', sql`${table.method} in ('bank','cash')`),
+    check('ck_payments_amount', sql`${table.amount} > 0`),
+  ],
+);
+
+/**
+ * Part of a receipt or payment applied to one open item (`docs/03 §4.2`).
+ *
+ * Exactly one owner column is set. Un-allocating deletes the row and restores
+ * the open item; the ledger never changes because the cash document already
+ * booked the whole amount.
+ */
+export const allocations = mysqlTable(
+  'allocations',
+  {
+    id: char('id', { length: 36 }).primaryKey(),
+    companyId: char('company_id', { length: 36 })
+      .notNull()
+      .references(() => companies.id),
+    receiptId: char('receipt_id', { length: 36 }).references(() => receipts.id),
+    paymentId: char('payment_id', { length: 36 }).references(() => payments.id),
+    openItemId: char('open_item_id', { length: 36 })
+      .notNull()
+      .references(() => openItems.id),
+    amount: decimal('amount', { precision: 19, scale: 6 }).notNull(),
+    createdAt: datetime('created_at', { mode: 'date', fsp: 3 }).notNull(),
+    createdBy: char('created_by', { length: 36 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_allocations_receipt_item').on(table.receiptId, table.openItemId),
+    uniqueIndex('uq_allocations_payment_item').on(table.paymentId, table.openItemId),
+    index('idx_allocations_company_open_item').on(table.companyId, table.openItemId),
+    check(
+      'ck_allocations_owner',
+      sql`(${table.receiptId} is not null) + (${table.paymentId} is not null) = 1`,
+    ),
+    check('ck_allocations_amount', sql`${table.amount} > 0`),
+  ],
+);

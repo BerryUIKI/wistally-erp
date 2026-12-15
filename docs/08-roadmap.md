@@ -323,8 +323,8 @@ get used.
 | M1 Master data + stock | Week 5 | — | ✅ |
 | M2 Accounting core | Week 8 | — | ✅ chart of accounts, journal entries, posting engine, financial reports, period close |
 | M3 Purchasing | Week 10 | — | ✅ orders, receipts, invoices, returns, payables open items and document reversal |
-| M4 Sales | Week 12 | — | ✅ sales orders, deliveries, invoices, returns and document reversal; receipts not built |
-| M5 AR/AP + reports | Week 14 | — | ⬜ |
+| M4 Sales | Week 12 | — | ✅ sales orders, deliveries, invoices, returns and document reversal |
+| M5 AR/AP + reports | Week 14 | — | 🚧 receipts, payments and allocation; aging, reconciliation checks and extra reports pending |
 | M6 Delivery hardening | Week 16 | — | ⬜ |
 
 > Updated with every PR that changes progress.

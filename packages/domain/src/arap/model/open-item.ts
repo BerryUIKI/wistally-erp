@@ -50,13 +50,18 @@ export interface CreateOpenItemInput {
   readonly now: Date;
 }
 
+export interface OpenItemActionInput {
+  readonly actorId: string;
+  readonly now: Date;
+}
+
 /**
  * One amount owed or due, opened by a posting invoice.
  *
  * It is the single source of truth for receivables and payables
  * (`docs/03 §4.1`): settlement never touches the ledger directly, it moves
- * `settledAmount` and the remaining amount follows. Allocations arrive with
- * M5; until then an item is opened and stays whole.
+ * `settledAmount` and the remaining amount follows. Allocations link a posted
+ * receipt or payment to an item; un-allocation releases the amount again.
  */
 export class OpenItem {
   private constructor(private readonly props: OpenItemProps) {}
@@ -111,6 +116,87 @@ export class OpenItem {
         updatedAt: input.now,
         updatedBy: input.actorId,
         version: 1,
+      }),
+    );
+  }
+
+  /**
+   * Settles part or all of the remaining amount.
+   *
+   * The caller checks that the receipt or payment belongs to this party, runs
+   * in the right direction and has the money left to give; this method owns the
+   * amount invariants of the item itself.
+   */
+  allocate(amount: Money, input: OpenItemActionInput): Result<OpenItem> {
+    if (this.props.status === 'settled' || this.props.status === 'written_off') {
+      return failWith(
+        'ARAP.OPEN_ITEM_NOT_ALLOCATABLE',
+        'This open item cannot take any more allocations',
+        { status: this.props.status },
+      );
+    }
+    if (amount.currency !== this.props.currency) {
+      return failWith('ARAP.CURRENCY_MISMATCH', 'An allocation must use the item currency', {
+        itemCurrency: this.props.currency,
+        allocationCurrency: amount.currency,
+      });
+    }
+    if (amount.isZero() || amount.isNegative()) {
+      return failWith('ARAP.INVALID_AMOUNT', 'An allocation must be positive');
+    }
+    if (amount.compare(this.props.remainingAmount) > 0) {
+      return failWith('ARAP.OVER_ALLOCATE', 'An allocation cannot exceed what is still open', {
+        remaining: this.props.remainingAmount.toStorageString(),
+        requested: amount.toStorageString(),
+      });
+    }
+
+    const settled = this.props.settledAmount.add(amount);
+    const remaining = this.props.totalAmount.sub(settled);
+    return ok(
+      new OpenItem({
+        ...this.props,
+        settledAmount: settled,
+        remainingAmount: remaining,
+        status: remaining.isZero() ? 'settled' : 'partial',
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
+      }),
+    );
+  }
+
+  /** Undoes an allocation, putting the amount back into what is open. */
+  release(amount: Money, input: OpenItemActionInput): Result<OpenItem> {
+    if (this.props.status === 'written_off') {
+      return failWith('ARAP.OPEN_ITEM_NOT_ALLOCATABLE', 'This open item was written off');
+    }
+    if (amount.currency !== this.props.currency) {
+      return failWith('ARAP.CURRENCY_MISMATCH', 'An allocation must use the item currency', {
+        itemCurrency: this.props.currency,
+        allocationCurrency: amount.currency,
+      });
+    }
+    if (amount.isZero() || amount.isNegative()) {
+      return failWith('ARAP.INVALID_AMOUNT', 'A released amount must be positive');
+    }
+    if (amount.compare(this.props.settledAmount) > 0) {
+      return failWith('ARAP.OVER_RELEASE', 'Cannot release more than has been settled', {
+        settled: this.props.settledAmount.toStorageString(),
+        requested: amount.toStorageString(),
+      });
+    }
+
+    const settled = this.props.settledAmount.sub(amount);
+    return ok(
+      new OpenItem({
+        ...this.props,
+        settledAmount: settled,
+        remainingAmount: this.props.totalAmount.sub(settled),
+        status: settled.isZero() ? 'open' : 'partial',
+        updatedAt: input.now,
+        updatedBy: input.actorId,
+        version: this.props.version + 1,
       }),
     );
   }

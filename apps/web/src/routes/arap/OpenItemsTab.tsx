@@ -46,8 +46,8 @@ export function OpenItemsTab() {
 
       <p className="text-sm text-slate-500">
         {receivable
-          ? 'Receivables opened by posted sales invoices. Receipts and allocations arrive with the AR/AP milestone; until then an item stays whole, and its remaining amount is what the customer owes.'
-          : 'Payables opened by posted purchase invoices. Payments and allocations arrive with the AR/AP milestone; until then an item stays whole, and its remaining amount is what the supplier is owed.'}
+          ? 'Receivables opened by posted sales invoices. Allocate a posted receipt to settle them; the remaining amount is what the customer still owes.'
+          : 'Payables opened by posted purchase invoices. Allocate a posted payment to settle them; the remaining amount is what the supplier is still owed.'}
       </p>
 
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -74,6 +74,7 @@ export function OpenItemsTab() {
                 <th className="px-5 py-3 font-medium">Invoice date</th>
                 <th className="px-5 py-3 font-medium">Due</th>
                 <th className="px-5 py-3 text-right font-medium">Total</th>
+                <th className="px-5 py-3 text-right font-medium">Settled</th>
                 <th className="px-5 py-3 text-right font-medium">Remaining</th>
                 <th className="px-5 py-3 font-medium">Status</th>
               </tr>
@@ -95,6 +96,9 @@ export function OpenItemsTab() {
                     <td className="px-5 py-3 text-right font-mono text-slate-600">
                       {formatMoney(item.totalAmount)}
                     </td>
+                    <td className="px-5 py-3 text-right font-mono text-slate-600">
+                      {formatMoney(item.settledAmount)}
+                    </td>
                     <td className="px-5 py-3 text-right font-mono text-slate-900">
                       {formatMoney(item.remainingAmount)}
                     </td>
@@ -105,7 +109,7 @@ export function OpenItemsTab() {
             </tbody>
             <tfoot className="border-t border-slate-200 bg-slate-50/60 text-sm">
               <tr>
-                <td className="px-5 py-3 text-slate-500" colSpan={5}>
+                <td className="px-5 py-3 text-slate-500" colSpan={6}>
                   Outstanding {unsettled.length} items
                 </td>
                 <td className="px-5 py-3 text-right font-mono font-semibold text-slate-900">

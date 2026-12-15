@@ -9,6 +9,8 @@ import { JournalEntriesController } from './modules/accounting/journals.controll
 import { AccountMappingsController } from './modules/accounting/mappings.controller.js';
 import { ReportsController } from './modules/accounting/reports.controller.js';
 import { OpenItemsController } from './modules/arap/open-items.controller.js';
+import { PaymentsController } from './modules/arap/payments.controller.js';
+import { ReceiptsController } from './modules/arap/receipts.controller.js';
 import { AuthController } from './modules/auth/auth.controller.js';
 import { CategoriesController } from './modules/catalog/categories.controller.js';
 import { ItemsController } from './modules/catalog/items.controller.js';
@@ -54,6 +56,8 @@ import { SalesReturnsController } from './modules/sales/sales-returns.controller
     SalesInvoicesController,
     SalesReturnsController,
     OpenItemsController,
+    ReceiptsController,
+    PaymentsController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: CsrfGuard },
