@@ -12,6 +12,7 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@wistally/application": "workspace:*",
     "@wistally/db": "workspace:*",
     "@wistally/kernel": "workspace:*",
     "mysql2": "^3.24.6"
